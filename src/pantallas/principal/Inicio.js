@@ -18,11 +18,14 @@ import { listarProductos, solicitar } from '../../servicios/api';
 import { usePaginacion, Paginacion } from '../../utilidades/Paginacion';
 import { fuenteImagen } from '../../utilidades/imagenesProducto';
 import { agregarAlCarrito } from './Catalogo';
+import { claveCarrito, leerCarrito } from '../../servicios/carritoService';
 
 const imagenPorDefecto = require('../../../assets/logo-sautex.png');
 
 export default function Inicio({ navigation }) {
   const [productos, setProductos] = useState([]);
+  const [cantidadCarrito,setCantidadCarrito] = useState(0);
+  const cargarCantidad = useCallback(async()=>{try{const items=await leerCarrito(await claveCarrito());setCantidadCarrito(items.reduce((n,i)=>n+Number(i.cantidad||0),0));}catch{setCantidadCarrito(0);}},[]);
   const [cargando, setCargando] = useState(true);
   const [refrescando, setRefrescando] = useState(false);
   const [error, setError] = useState('');
@@ -77,15 +80,15 @@ export default function Inicio({ navigation }) {
   useFocusEffect(
     useCallback(() => {
       cargarProductos(true);
-      cargarAvisos();
+      cargarAvisos(); cargarCantidad();
       const intervalo = setInterval(() => cargarAvisos(), 30000);
       return () => clearInterval(intervalo);
-    }, [cargarProductos, cargarAvisos])
+    }, [cargarProductos, cargarAvisos, cargarCantidad])
   );
 
   const refrescar = async () => {
     setRefrescando(true);
-    await Promise.all([cargarProductos(false), cargarAvisos()]);
+    await Promise.all([cargarProductos(false), cargarAvisos(), cargarCantidad()]);
   };
 
   const manejarAgregarRapido = async (producto) => {
@@ -96,6 +99,7 @@ export default function Inicio({ navigation }) {
       foto: fuenteImagen(producto.imagen || producto.foto) || imagenPorDefecto,
     };
     const resultado = await agregarAlCarrito(prodNormalizado);
+    await cargarCantidad();
     Alert.alert(resultado.ok ? 'Producto agregado' : 'Aviso', resultado.mensaje);
   };
 
@@ -111,6 +115,7 @@ export default function Inicio({ navigation }) {
             <Text style={styles.textoHilos}>Hilos industriales</Text>
           </View>
         </View>
+        <View style={{flexDirection:'row',alignItems:'center',gap:7}}><TouchableOpacity style={styles.campana} accessibilityLabel={`Carrito, ${cantidadCarrito} unidades`} onPress={()=>navigation.navigate('Carrito')}><Ionicons name="cart-outline" size={22} color="#0D1B3E"/>{cantidadCarrito>0&&<View style={avisos.badge}><Text style={avisos.badgeTexto}>{cantidadCarrito>99?'99+':cantidadCarrito}</Text></View>}</TouchableOpacity>
         <TouchableOpacity
           style={styles.campana}
           accessibilityLabel="Notificaciones de pedidos"
@@ -118,7 +123,7 @@ export default function Inicio({ navigation }) {
         >
           <Ionicons name={pedidosCamino.length ? 'notifications' : 'notifications-outline'} size={20} color="#0D1B3E" />
           {pedidosCamino.length > 0 && <View style={avisos.badge}><Text style={avisos.badgeTexto}>{pedidosCamino.length > 99 ? '99+' : pedidosCamino.length}</Text></View>}
-        </TouchableOpacity>
+        </TouchableOpacity></View>
       </View>
 
       <Modal visible={notificaciones} transparent animationType="fade" onRequestClose={()=>setNotificaciones(false)}>
@@ -134,6 +139,7 @@ export default function Inicio({ navigation }) {
               {!cargandoAvisos && !errorAvisos && pedidosCamino.length===0 && <View style={avisos.vacio}><Ionicons name="notifications-off-outline" size={38} color="#8A93A6"/><Text style={avisos.tituloItem}>Estás al día</Text><Text style={avisos.secundario}>Te avisaremos aquí cuando tu pedido salga a reparto.</Text></View>}
               {paginaAvisos.datos.map(p=><View key={p.idPedido} style={avisos.item}>
                 <View style={avisos.cabecera}><View style={avisos.icono}><Ionicons name="car-outline" size={22} color="#1E65C0"/></View><View style={{flex:1}}><Text style={avisos.tituloItem}>Tu pedido está en camino</Text><Text style={avisos.secundario}>Pedido #{p.idPedido} · S/ {Number(p.total||0).toFixed(2)}</Text></View></View>
+                {!!p.fechaGeneracion && <Text style={avisos.secundario}>Pedido registrado: {String(p.fechaGeneracion).replace('T',' ').slice(0,16)}</Text>}
                 <Text style={avisos.secundario}>Confirma la recepción únicamente cuando hayas recibido tus productos.</Text>
                 <TouchableOpacity disabled={confirmando!==null} style={[avisos.boton,confirmando!==null&&{opacity:.6}]} onPress={()=>confirmarEntrega(p)}><Text style={avisos.botonTexto}>{confirmando===p.idPedido?'Confirmando…':'Confirmar recepción'}</Text></TouchableOpacity>
               </View>)}

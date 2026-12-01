@@ -7,6 +7,7 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Modal,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -22,12 +23,13 @@ import { claveCarrito } from '../../servicios/carritoService';
 const imagenPorDefecto = require('../../../assets/logo-sautex.png');
 
 let colaCarrito = Promise.resolve();
-export function agregarAlCarrito(producto) {
-  const tarea = colaCarrito.then(() => agregarInterno(producto));
+export function agregarAlCarrito(producto, cantidad = 1) {
+  const tarea = colaCarrito.then(() => agregarInterno(producto, cantidad));
   colaCarrito = tarea.catch(() => {});
   return tarea;
 }
-async function agregarInterno(producto) {
+async function agregarInterno(producto, cantidad) {
+  if (!Number.isInteger(cantidad) || cantidad < 1 || cantidad > Number(producto?.stock ?? 0)) return {ok:false,mensaje:'Cantidad no disponible.'};
   if (!producto || Number(producto.stock ?? 0) <= 0) {
     return { ok: false, mensaje: 'Este producto no tiene stock disponible.' };
   }
@@ -43,7 +45,7 @@ async function agregarInterno(producto) {
       producto.foto || fuenteImagen(producto.imagen) || imagenPorDefecto;
 
     if (indice >= 0) {
-      const nuevaCantidad = (carrito[indice].cantidad || 1) + 1;
+      const nuevaCantidad = Number(carrito[indice].cantidad || 1) + cantidad;
       if (nuevaCantidad > Number(producto.stock)) {
         return {
           ok: false,
@@ -63,7 +65,7 @@ async function agregarInterno(producto) {
         id: idProd,
         unidad: producto.unidad || producto.presentacion || producto.categoria || 'Unidad',
         foto: fotoResuelta,
-        cantidad: 1,
+        cantidad,
       });
     }
 
@@ -83,6 +85,11 @@ export default function Catalogo() {
   const [cargando, setCargando] = useState(true);
   const [refrescando, setRefrescando] = useState(false);
   const [error, setError] = useState('');
+  const [detalle,setDetalle] = useState(null);
+  const [cantidad,setCantidad] = useState(1);
+  const [agregando,setAgregando] = useState(false);
+  const abrirDetalle = p => {setCantidad(1);setDetalle(p);};
+  const agregarDetalle = async()=>{if(agregando || !detalle)return;setAgregando(true);try{const r=await agregarAlCarrito(detalle,cantidad);if(r.ok)setDetalle(null);Alert.alert(r.ok?'Producto agregado':'No se pudo agregar',r.mensaje);}finally{setAgregando(false);}};
 
   const cargarCatalogo = useCallback(async (mostrarCarga = false) => {
     if (mostrarCarga) {
@@ -133,10 +140,11 @@ export default function Catalogo() {
   };
 
   const productosFiltrados = useMemo(() => {
-    const texto = busqueda.trim().toLowerCase();
+    const normalizar = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+    const texto = normalizar(busqueda.trim());
 
     return productos.filter((producto) => {
-      const nombre = (producto.nombre || '').toLowerCase();
+      const nombre = normalizar([producto.nombre,producto.categoria,producto.descripcion].filter(Boolean).join(' '));
       const coincideNombre = nombre.includes(texto);
       const coincideCategoria =
         categoriaSeleccionada === 'Todos' ||
@@ -162,7 +170,7 @@ export default function Catalogo() {
         <Ionicons name="search-outline" size={20} color="#8A93A6" />
         <TextInput
           style={styles.campoBusqueda}
-          placeholder="Buscar por nombre..."
+          placeholder="Buscar hilos o categorías..."
           placeholderTextColor="#8A93A6"
           value={busqueda}
           onChangeText={setBusqueda}
@@ -204,6 +212,7 @@ export default function Catalogo() {
         })}
       </ScrollView>
 
+      {(busqueda.length>0 || categoriaSeleccionada!=='Todos')&&<TouchableOpacity style={{alignSelf:'flex-end',paddingHorizontal:16,paddingVertical:5}} onPress={()=>{setBusqueda('');setCategoriaSeleccionada('Todos');}}><Text style={{color:'#1E65C0',fontWeight:'600'}}>Limpiar filtros</Text></TouchableOpacity>}
       <Text style={styles.contador}>
         {productosFiltrados.length}{' '}
         {productosFiltrados.length === 1 ? 'producto encontrado' : 'productos encontrados'}
@@ -252,8 +261,8 @@ export default function Catalogo() {
 
             return (
               <View key={String(producto.id)} style={styles.tarjetaHilo}>
-                <Image source={imgSource} style={styles.fotoHilo} resizeMode="cover" />
-                <Text style={styles.nombreHilo} numberOfLines={2}>
+                <TouchableOpacity accessibilityLabel={`Ver detalle de ${producto.nombre}`} onPress={()=>abrirDetalle(producto)}><Image source={imgSource} style={styles.fotoHilo} resizeMode="cover" /></TouchableOpacity>
+                <Text onPress={()=>abrirDetalle(producto)} style={styles.nombreHilo} numberOfLines={2}>
                   {producto.nombre}
                 </Text>
                 <Text style={styles.unidadHilo}>
@@ -285,6 +294,22 @@ export default function Catalogo() {
         <Paginacion {...paginacion} />
         </ScrollView>
       )}
+      <Modal visible={!!detalle} transparent animationType="fade" onRequestClose={()=>{if(!agregando)setDetalle(null);}}>
+        <View style={{flex:1,backgroundColor:'#0008',justifyContent:'center',padding:22}}>
+          {detalle && <View style={{backgroundColor:'#fff',borderRadius:18,padding:18,maxHeight:'90%'}}>
+            <View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center'}}><Text style={{fontWeight:'bold',color:'#0D1B3E',fontSize:17}}>Detalle del producto</Text><TouchableOpacity disabled={agregando} onPress={()=>setDetalle(null)}><Ionicons name="close" size={26} color="#0D1B3E"/></TouchableOpacity></View>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <Image source={fuenteImagen(detalle.imagen || detalle.foto)||imagenPorDefecto} style={{height:180,width:'100%',borderRadius:12,marginVertical:12}} resizeMode="contain"/>
+              <Text style={{fontSize:20,fontWeight:'bold',color:'#0D1B3E'}}>{detalle.nombre}</Text>
+              {!!detalle.descripcion&&<Text style={{color:'#64748B',marginVertical:8}}>{detalle.descripcion}</Text>}
+              <Text style={{fontSize:18,color:'#1E65C0',fontWeight:'bold',marginVertical:8}}>S/ {Number(detalle.precio||0).toFixed(2)}</Text>
+              <Text style={{color:'#64748B'}}>Disponibles: {Number(detalle.stock||0)}</Text>
+              <View style={{flexDirection:'row',alignItems:'center',gap:18,marginVertical:16}}><TouchableOpacity disabled={cantidad<=1||agregando} onPress={()=>setCantidad(n=>Math.max(1,n-1))}><Ionicons name="remove-circle-outline" size={30} color="#1E65C0"/></TouchableOpacity><Text style={{fontSize:17,color:'#0D1B3E'}}>{cantidad}</Text><TouchableOpacity disabled={cantidad>=Number(detalle.stock)||agregando} onPress={()=>setCantidad(n=>Math.min(Number(detalle.stock),n+1))}><Ionicons name="add-circle-outline" size={30} color="#1E65C0"/></TouchableOpacity></View>
+              <TouchableOpacity disabled={agregando||Number(detalle.stock)<=0} style={{backgroundColor:'#1E65C0',padding:14,borderRadius:10,opacity:Number(detalle.stock)<=0?.5:1}} onPress={agregarDetalle}><Text style={{color:'#fff',fontWeight:'bold',textAlign:'center'}}>{agregando?'Agregando…':'Agregar al carrito'}</Text></TouchableOpacity>
+            </ScrollView>
+          </View>}
+        </View>
+      </Modal>
     </View>
   );
 }

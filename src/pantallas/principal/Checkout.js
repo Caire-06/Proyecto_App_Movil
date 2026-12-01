@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -8,6 +8,8 @@ import {
   ScrollView,
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -20,14 +22,21 @@ const TASA_IGV = 0.18;
 // Métodos de pago disponibles en el checkout.
 const metodosPago = [
   { valor: 'yape', texto: 'Yape', icono: 'phone-portrait-outline' },
-  { valor: 'tarjeta_credito', texto: 'Tarjeta crédito', icono: 'card-outline' },
-  { valor: 'tarjeta_debito', texto: 'Tarjeta débito', icono: 'card-outline' },
+  { valor: 'plin', texto: 'Plin', icono: 'phone-portrait-outline' },
+  { valor: 'tarjeta', texto: 'Tarjeta', icono: 'card-outline' },
 ];
 
 export default function Checkout({ navigation }) {
   const [cargando, setCargando] = useState(true);
   const [items, setItems] = useState([]);
   const [nombre, setNombre] = useState('');
+  const [contacto, setContacto] = useState('');
+  const [celularPago, setCelularPago] = useState('');
+  const [tarjeta, setTarjeta] = useState('');
+  const [vence, setVence] = useState('');
+  const [cvc, setCvc] = useState('');
+  const [compra, setCompra] = useState(null);
+  const cambiarPago = (m) => { setMetodoPago(m); setCelularPago(''); setTarjeta(''); setVence(''); setCvc(''); setMensaje(''); };
   const [correo, setCorreo] = useState('');
   const [telefono, setTelefono] = useState('');
   const [direccion, setDireccion] = useState('');
@@ -38,6 +47,7 @@ export default function Checkout({ navigation }) {
   const [notas, setNotas] = useState('');
   const [mensaje, setMensaje] = useState('');
   const [enviando, setEnviando] = useState(false);
+  const enviandoRef = useRef(false);
   const [consultando, setConsultando] = useState(false);
   const consultarDocumento = async () => {
     if (consultando || documento.length !== largoDocumento) return;
@@ -60,7 +70,7 @@ export default function Checkout({ navigation }) {
 
         const sesion = await obtenerSesion();
         if (sesion) {
-          setNombre(`${sesion.nombre || ''} ${sesion.apellido || ''}`.trim());
+          setContacto(`${sesion.nombre || ''} ${sesion.apellido || ''}`.trim());
           setCorreo(sesion.correo || '');
           setTelefono(sesion.telefono || '');
           setDireccion(sesion.direccion || '');
@@ -68,7 +78,7 @@ export default function Checkout({ navigation }) {
 
         try {
           const perfil = await obtenerPerfil();
-          setNombre(`${perfil.nombre || ''} ${perfil.apellido || ''}`.trim());
+          setContacto(`${perfil.nombre || ''} ${perfil.apellido || ''}`.trim());
           setCorreo(perfil.correo || '');
           setTelefono(perfil.telefono || '');
           setDireccion(perfil.direccion || '');
@@ -97,31 +107,31 @@ export default function Checkout({ navigation }) {
   // Al cambiar de comprobante se limpia el documento porque cambia de tipo.
   const cambiarComprobante = (valor) => {
     setComprobante(valor);
-    setDocumento(''); setRazonSocial('');
+    setDocumento(''); setRazonSocial(''); setNombre(''); setMensaje('');
   };
 
   const cambiarDocumento = (texto) => {
     const soloNumeros = texto.replace(/[^0-9]/g, '');
-    setDocumento(soloNumeros.slice(0, largoDocumento)); if (esFactura) setRazonSocial('');
+    setDocumento(soloNumeros.slice(0, largoDocumento)); setRazonSocial(''); setNombre(''); setMensaje('');
   };
 
   const pagar = async () => {
-    if (enviando || consultando) return;
+    if (enviandoRef.current || enviando || consultando || compra) return;
     setMensaje('');
 
     if (items.length === 0) {
       setMensaje('Tu carrito está vacío');
       return;
     }
-    if (nombre.trim().length < 2) {
+    if (!esFactura && nombre.trim().length < 2) {
       setMensaje('Ingresa el nombre completo');
       return;
     }
-    if (correo.trim() === '') {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo.trim())) {
       setMensaje('Ingresa el correo electrónico');
       return;
     }
-    if (telefono.trim() === '') {
+    if (!/^9[0-9]{8}$/.test(telefono.trim())) {
       setMensaje('Ingresa el teléfono');
       return;
     }
@@ -138,7 +148,15 @@ export default function Checkout({ navigation }) {
       return;
     }
 
+    if (esFactura && contacto.trim().length < 2) { setMensaje('Ingresa el nombre de contacto'); return; }
+    // Interfaz de práctica: nunca se envían datos de medios de pago al servidor.
+    if (metodoPago === 'tarjeta') {
+      if (tarjeta.replace(/\D/g,'') !== '4242424242424242' || vence !== '12/29' || cvc !== '123') {
+        setMensaje('Utiliza los datos de ejemplo indicados en el formulario.'); return;
+      }
+    } else if (!/^9[0-9]{8}$/.test(celularPago)) { setMensaje('Ingresa un celular de 9 dígitos.'); return; }
     try {
+      enviandoRef.current = true;
       setEnviando(true);
       const clave = await claveCarrito();
       const verificado = await sincronizarCarrito(clave);
@@ -150,7 +168,7 @@ export default function Checkout({ navigation }) {
       const pedido = await solicitar('/api/pedidos', {
         metodo: 'POST',
         cuerpo: {
-          nombre: nombre.trim(), correo: correo.trim(), telefono: telefono.trim(), direccion: direccion.trim(),
+          nombre: (esFactura ? contacto : nombre).trim(), correo: correo.trim(), telefono: telefono.trim(), direccion: direccion.trim(),
           comprobante, documento, razonSocial: esFactura ? razonSocial.trim() : null, metodoPago, notas: notas.trim(),
           productos: items.map((item) => ({
             productoId: Number(item.id),
@@ -160,20 +178,18 @@ export default function Checkout({ navigation }) {
         },
       });
 
-      await AsyncStorage.removeItem(clave);
+      setCompra({id:pedido.idPedido,total:pedido.total ?? total,correoEstado:'Preparando comprobante…'});
+      setTarjeta(''); setVence(''); setCvc(''); setCelularPago('');
       setItems([]);
+      try { await AsyncStorage.removeItem(clave); } catch { Alert.alert('Pedido registrado','No se pudo limpiar el carrito local. Revisa tus compras antes de volver a comprar.'); }
       let correoEstado = 'El comprobante está disponible en Mis compras.';
       try { await solicitar(`/api/comprobantes/${pedido.idPedido}/correo`, {metodo:'POST'}); correoEstado = 'El comprobante fue aceptado para envío por correo.'; }
       catch { correoEstado = 'No se pudo enviar el correo. Puedes reenviarlo desde Mis compras.'; }
-      Alert.alert('Compra registrada', 'Tu pedido de demostración se registró. No se realizó un cobro real. ' + correoEstado, [
-        {
-          text: 'Ver mis compras',
-          onPress: () => navigation.navigate('Principal', { screen: 'Compras' }),
-        },
-      ]);
+      setCompra({id:pedido.idPedido,total:pedido.total ?? total,correoEstado});
     } catch (error) {
       setMensaje(error.message || 'No se pudo registrar la compra');
     } finally {
+      enviandoRef.current = false;
       setEnviando(false);
     }
   };
@@ -182,7 +198,7 @@ export default function Checkout({ navigation }) {
 
   const cabecera = (
     <View style={styles.cabecera}>
-      <TouchableOpacity style={styles.botonAtras} onPress={() => navigation.goBack()}>
+      <TouchableOpacity style={styles.botonAtras} disabled={enviando} onPress={() => navigation.goBack()}>
         <Ionicons name="arrow-back" size={22} color="#0D1B3E" />
       </TouchableOpacity>
       <Text style={styles.titulo}>Finalizar Compra</Text>
@@ -200,6 +216,15 @@ export default function Checkout({ navigation }) {
       </View>
     );
   }
+
+  if (compra) return <View style={styles.fondo}>{cabecera}<View style={[styles.centrado,{padding:24,gap:16}]}>
+    <Ionicons name="checkmark-circle" size={84} color="#24966A"/>
+    <Text style={[styles.titulo,{fontSize:24,textAlign:'center'}]}>¡Gracias por tu compra!</Text>
+    <Text style={styles.subtextoVacio}>Tu pedido se registró correctamente.</Text>
+    <View style={[styles.tarjetaResumen,{width:'100%',gap:10}]}><Text style={styles.labelTotal}>Pedido #{compra.id}</Text><Text style={styles.montoTotal}>{moneda(compra.total)}</Text><Text style={styles.textoAviso}>En preparación</Text><Text style={styles.textoAviso}>{compra.correoEstado}</Text></View>
+    <TouchableOpacity style={[styles.botonPagar,{width:'100%'}]} disabled={enviando} onPress={()=>navigation.navigate('Principal',{screen:'Compras'})}><Text style={styles.textoBotonPagar}>Ver mis compras</Text></TouchableOpacity>
+    <TouchableOpacity disabled={enviando} onPress={()=>navigation.navigate('Principal',{screen:'Catalogo'})}><Text style={styles.textoActivo}>Continuar comprando</Text></TouchableOpacity>
+  </View></View>;
 
   if (items.length === 0) {
     return (
@@ -221,7 +246,8 @@ export default function Checkout({ navigation }) {
     <View style={styles.fondo}>
       {cabecera}
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
+      <KeyboardAvoidingView style={{flex:1}} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
         <View style={styles.aviso}>
           <Ionicons name="person-circle-outline" size={18} color="#1E65C0" />
           <Text style={styles.textoAviso}>
@@ -229,9 +255,7 @@ export default function Checkout({ navigation }) {
           </Text>
         </View>
 
-        <Text style={styles.seccion}>Datos personales</Text>
-        <Text style={styles.etiqueta}>Nombre completo *</Text>
-        <TextInput style={styles.input} value={nombre} onChangeText={setNombre} placeholder="Juan Pérez" />
+        <Text style={styles.seccion}>Contacto y entrega</Text>
         <Text style={styles.etiqueta}>Correo electrónico *</Text>
         <TextInput
           style={styles.input}
@@ -299,6 +323,10 @@ export default function Checkout({ navigation }) {
         <TouchableOpacity disabled={consultando || enviando || documento.length !== largoDocumento} onPress={consultarDocumento} style={{padding:12,backgroundColor:'#E6F0FC',borderRadius:8,marginVertical:8}}>
           <Text style={{color:'#1E65C0',textAlign:'center',fontWeight:'600'}}>{consultando ? 'Consultando…' : `Consultar ${esFactura ? 'RUC' : 'DNI'}`}</Text>
         </TouchableOpacity>
+        {!esFactura && <>
+          <Text style={styles.etiqueta}>Nombres y apellidos *</Text>
+          <TextInput style={styles.input} value={nombre} onChangeText={setNombre} editable={!consultando && !enviando} placeholder="Nombre del titular del DNI" placeholderTextColor="#8A93A6"/>
+        </>}
         {esFactura && (
           <>
             <Text style={styles.etiqueta}>Razón social *</Text>
@@ -306,12 +334,15 @@ export default function Checkout({ navigation }) {
               style={styles.input}
               value={razonSocial}
               onChangeText={setRazonSocial}
+              editable={!consultando && !enviando}
               placeholder="Empresa S.A.C."
             />
+            <Text style={styles.etiqueta}>Nombre de contacto *</Text>
+            <TextInput style={styles.input} value={contacto} onChangeText={setContacto} placeholder="Persona que recibe el pedido" placeholderTextColor="#8A93A6"/>
           </>
         )}
 
-        <Text style={styles.seccion}>Método de pago (simulación)</Text>
+        <Text style={styles.seccion}>Método de pago</Text>
         <View style={styles.filaPagos}>
           {metodosPago.map((metodo) => {
             const activo = metodoPago === metodo.valor;
@@ -319,7 +350,7 @@ export default function Checkout({ navigation }) {
               <TouchableOpacity
                 key={metodo.valor}
                 style={[styles.opcionPago, activo && styles.opcionActiva]}
-                onPress={() => setMetodoPago(metodo.valor)}
+                onPress={() => cambiarPago(metodo.valor)} disabled={enviando}
                 activeOpacity={0.85}
               >
                 <Ionicons name={metodo.icono} size={22} color={activo ? '#1E65C0' : '#8A93A6'} />
@@ -327,6 +358,14 @@ export default function Checkout({ navigation }) {
               </TouchableOpacity>
             );
           })}
+        </View>
+
+        <View style={[styles.tarjetaResumen,{gap:6}]}>
+          {metodoPago === 'tarjeta' ? <>
+            <Text style={styles.ayuda}>Usa 4242 4242 4242 4242 · 12/29 · 123. No ingreses datos bancarios reales.</Text>
+            <View style={{flexDirection:'row',alignItems:'center',gap:8}}><TextInput style={[styles.input,{flex:1}]} value={tarjeta} onChangeText={t=>setTarjeta(t.replace(/\D/g,'').slice(0,16).replace(/(.{4})(?=.)/g,'$1 '))} keyboardType="number-pad" placeholder="Número de tarjeta" placeholderTextColor="#8A93A6" maxLength={19} autoComplete="off"/><Text style={{fontWeight:'bold',color:'#17468B'}}>VISA</Text><Ionicons name="card-outline" size={22} color="#0D1B3E"/></View>
+            <View style={styles.filaOpciones}><TextInput style={[styles.input,{flex:1}]} value={vence} onChangeText={t=>{const n=t.replace(/\D/g,'').slice(0,4);setVence(n.length>2?n.slice(0,2)+'/'+n.slice(2):n);}} keyboardType="number-pad" placeholder="MM / AA" placeholderTextColor="#8A93A6" maxLength={5} autoComplete="off"/><TextInput style={[styles.input,{flex:1}]} value={cvc} onChangeText={t=>setCvc(t.replace(/\D/g,'').slice(0,3))} keyboardType="number-pad" placeholder="CVC" placeholderTextColor="#8A93A6" maxLength={3} secureTextEntry autoComplete="off"/></View>
+          </> : <><Text style={styles.etiqueta}>Número de celular</Text><TextInput style={styles.input} value={celularPago} onChangeText={t=>setCelularPago(t.replace(/\D/g,'').slice(0,9))} keyboardType="phone-pad" maxLength={9} placeholder="999 999 999" placeholderTextColor="#8A93A6" autoComplete="off"/></>}
         </View>
 
         <Text style={styles.seccion}>Notas de entrega (opcional)</Text>
@@ -373,20 +412,21 @@ export default function Checkout({ navigation }) {
         <TouchableOpacity
           style={styles.botonPagar}
           onPress={pagar}
-          disabled={enviando}
+          disabled={enviando || consultando}
           activeOpacity={0.85}
         >
           <Ionicons name="lock-closed-outline" size={18} color="#FFF" style={{ marginRight: 8 }} />
           <Text style={styles.textoBotonPagar}>
-            {enviando ? 'Procesando...' : `Pagar ${moneda(total)}`}
+            {enviando ? 'Procesando...' : `Confirmar pedido · ${moneda(total)}`}
           </Text>
         </TouchableOpacity>
 
         <View style={styles.notaSeguridad}>
           <Ionicons name="shield-checkmark-outline" size={14} color="#8A93A6" />
-          <Text style={styles.textoSeguridad}>Pago 100% seguro</Text>
+          <Text style={styles.textoSeguridad}>No se realizará ningún cargo. No ingreses datos bancarios reales.</Text>
         </View>
       </ScrollView>
+      </KeyboardAvoidingView>
     </View>
   );
 }

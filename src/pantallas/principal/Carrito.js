@@ -114,10 +114,10 @@ export default function Carrito({ navigation }) {
     <View style={styles.fondo}>
       {/* Encabezado con título y opción de vaciar */}
       <View style={styles.header}>
-        <Text style={styles.titulo}>Carrito de Compras</Text>
+        <View style={{flex:1}}><Text style={styles.titulo}>Mi carrito</Text><Text style={styles.subtextoVacio}>{items.length} productos</Text></View>
         {items.length > 0 && (
-          <TouchableOpacity onPress={vaciarCarrito} style={styles.botonVaciar}>
-            <Text style={styles.textoVaciar}>Vaciar todo</Text>
+          <TouchableOpacity accessibilityLabel="Vaciar carrito" onPress={()=>Alert.alert('Vaciar carrito','¿Eliminar todos los productos?',[{text:'Cancelar',style:'cancel'},{text:'Vaciar',style:'destructive',onPress:vaciarCarrito}])} style={styles.botonVaciar}>
+            <Ionicons name="trash-outline" size={22} color="#C24141"/>
           </TouchableOpacity>
         )}
       </View>
@@ -126,7 +126,7 @@ export default function Carrito({ navigation }) {
         <View style={styles.vacioContainer}>
           <Ionicons name="cart-outline" size={70} color="#B0B9C7" />
           <Text style={styles.textoVacio}>Tu carrito está vacío</Text>
-          <Text style={styles.subtextoVacio}>Añade conos de hilo desde el Catálogo</Text>
+          <Text style={styles.subtextoVacio}>Añade conos de hilo desde el Catálogo</Text><TouchableOpacity style={[styles.botonPagar,{paddingHorizontal:20,marginTop:16}]} onPress={()=>navigation.navigate('Catalogo')}><Text style={styles.textoBotonPagar}>Explorar catálogo</Text></TouchableOpacity>
         </View>
       ) : (
         <>
@@ -196,8 +196,9 @@ export default function Carrito({ navigation }) {
               activeOpacity={0.85}
             >
               <Ionicons name="card-outline" size={20} color="#FFF" style={{ marginRight: 8 }} />
-              <Text style={styles.textoBotonPagar}>Ir a Pagar</Text>
+              <Text style={styles.textoBotonPagar}>Finalizar compra</Text>
             </TouchableOpacity>
+            <TouchableOpacity onPress={()=>navigation.navigate('Catalogo')} style={{paddingTop:12,alignItems:'center'}}><Text style={{color:'#1E65C0',fontWeight:'600'}}>Seguir comprando</Text></TouchableOpacity>
           </View>
         </>
       )}
@@ -225,9 +226,7 @@ const styles = StyleSheet.create({
     color: '#0D1B3E',
   },
   botonVaciar: {
-    position: 'absolute',
-    right: 20,
-    paddingVertical: 4,
+    backgroundColor:'#FCEAEA', borderRadius:10, padding:10,
   },
   textoVaciar: {
     fontSize: 12,

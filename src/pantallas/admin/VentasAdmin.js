@@ -167,7 +167,7 @@ export default function VentasAdmin() {
 
                 {!!ventaSeleccionada.comprobante && <Text style={styles.dato}>Comprobante solicitado: {ventaSeleccionada.comprobante} · {ventaSeleccionada.documento}</Text>}
                 {!!ventaSeleccionada.razonSocial && <Text style={styles.dato}>{ventaSeleccionada.razonSocial}</Text>}
-                {!!ventaSeleccionada.metodoPago && <Text style={styles.dato}>Pago simulado: {ventaSeleccionada.metodoPago}</Text>}
+                {!!ventaSeleccionada.metodoPago && <Text style={styles.dato}>Método de pago: {({yape:'Yape',plin:'Plin',tarjeta:'Tarjeta',tarjeta_credito:'Tarjeta de crédito',tarjeta_debito:'Tarjeta de débito'})[ventaSeleccionada.metodoPago] || ventaSeleccionada.metodoPago}</Text>}
                 {!!ventaSeleccionada.direccion && <Text style={styles.dato}>Entrega: {ventaSeleccionada.direccion}</Text>}
                 <Text style={styles.subtitulo}>Productos</Text>
 

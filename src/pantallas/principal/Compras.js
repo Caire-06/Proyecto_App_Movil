@@ -7,6 +7,7 @@ import {
   ScrollView,
   TouchableOpacity,
   Modal,
+  RefreshControl,
   Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -50,6 +51,8 @@ const adaptarPedido = (p) => {
 
 export default function Compras({ navigation }) {
   const [pedidos, setPedidos] = useState([]);
+  const [cargando,setCargando] = useState(false);
+  const [error,setError] = useState('');
   const [procesandoPDF,setProcesandoPDF]=useState(false);
   const comprobanteAccion=async (id, correo=false)=>{
     if(procesandoPDF)return;setProcesandoPDF(true);
@@ -64,12 +67,13 @@ export default function Compras({ navigation }) {
 
   // Lista los pedidos del usuario: GET /api/pedidos/mis-pedidos
   const cargarPedidos = async () => {
+    setCargando(true); setError('');
     try {
       const datos = await solicitar('/api/pedidos/mis-pedidos');
       setPedidos(Array.isArray(datos) ? datos.map(adaptarPedido) : []);
     } catch (e) {
-      console.log('Error al leer pedidos:', e);
-    }
+      setError('No se pudieron cargar tus compras. Desliza para reintentar.');
+    } finally {setCargando(false);}
   };
 
   // Se ejecuta automáticamente cada vez que tocas la pestaña "Compras"
@@ -132,6 +136,7 @@ export default function Compras({ navigation }) {
         <Text style={styles.subtituloCabecera}>Historial de pedidos realizados</Text>
       </View>
 
+      {!!error && <TouchableOpacity onPress={cargarPedidos}><Text style={{color:'#B91C1C',padding:12}}>{error}</Text></TouchableOpacity>}
       {/* Filtros por estado */}
       <ScrollView
         horizontal
@@ -153,7 +158,7 @@ export default function Compras({ navigation }) {
       </ScrollView>
 
       {/* Lista de pedidos */}
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
+      <ScrollView refreshControl={<RefreshControl refreshing={cargando} onRefresh={cargarPedidos}/>} showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
         {pedidosFiltrados.length === 0 ? (
           <View style={styles.vacio}>
             <Ionicons name="receipt-outline" size={54} color="#8A93A6" />
@@ -221,36 +226,39 @@ export default function Compras({ navigation }) {
       </ScrollView>
 
       {/* Modal de Boleta de Venta */}
-      <Modal visible={modalVisible} transparent={true} animationType="fade">
+      <Modal visible={modalVisible} transparent={true} animationType="fade" onRequestClose={()=>setModalVisible(false)}>
         <View style={styles.fondoModal}>
           <View style={styles.cajaModal}>
             <View style={styles.cabeceraModal}>
               <Text style={styles.empresaModal}>SAUTEX E.I.R.L.</Text>
-              <Text style={styles.boletaModal}>{pedidoSeleccionado?.comprobante === 'factura' ? 'FACTURA DE DEMOSTRACIÓN' : 'BOLETA DE DEMOSTRACIÓN'}</Text>
+              <Text style={styles.boletaModal}>{pedidoSeleccionado?.comprobante === 'factura' ? 'FACTURA' : 'BOLETA DE VENTA'}</Text>
             </View>
 
             {pedidoSeleccionado && (
-              <>
-                <View style={styles.datosBoleta}>
+                <ScrollView style={{maxHeight:340}} keyboardShouldPersistTaps="handled"><View style={styles.datosBoleta}>
                   <Text style={styles.textoDato}>Pedido: <Text style={styles.negrita}>#{pedidoSeleccionado.id}</Text></Text>
-                  <Text style={styles.textoDato}>ID usuario: {pedidoSeleccionado.idUsuario}</Text>
+
                   <Text style={styles.textoDato}>Cliente: {pedidoSeleccionado.cliente}</Text>
-                  <Text style={styles.textoDato}>Fecha: {pedidoSeleccionado.fecha}</Text>
+                  <Text style={styles.textoDato}>Fecha: {String(pedidoSeleccionado.fecha || '').replace('T',' ').slice(0,16)}</Text>
                   <Text style={styles.textoDato}>Estado: {pedidoSeleccionado.estado}</Text>
-                  <Text style={styles.textoDato}>ID productos: {pedidoSeleccionado.idProductos.join(', ')}</Text>
-                  <Text style={styles.textoDato}>Cantidades: {pedidoSeleccionado.articulos.map((a) => a.cantidad).join(', ')}</Text>
+
+
                 </View>
 
+                <View style={{padding:12,backgroundColor:'#F0F5FD',borderRadius:12,gap:8}}><Text style={{fontWeight:'bold',color:'#0D1B3E'}}>Seguimiento del pedido</Text>
+                  {['Pedido confirmado','En preparación','En camino','Entregado'].map((etapa,i)=>{const actual=['En preparación','En camino','Entregado'].indexOf(pedidoSeleccionado.estado)+1;return <View key={etapa} style={{flexDirection:'row',alignItems:'center',gap:10}}><Ionicons name={i<actual?'checkmark-circle':i===actual?'radio-button-on':'radio-button-off'} size={20} color={i<=actual?'#1E65C0':'#A5B0BF'}/><Text style={{color:i<=actual?'#0D1B3E':'#64748B'}}>{etapa}</Text></View>;})}
+                  {pedidoSeleccionado.estado==='En camino'&&<TouchableOpacity style={{padding:10,backgroundColor:'#1E65C0',borderRadius:8}} onPress={()=>confirmarRecepcion(pedidoSeleccionado)}><Text style={{color:'#fff',textAlign:'center',fontWeight:'600'}}>Confirmar recepción</Text></TouchableOpacity>}
+                </View>
                 <View style={styles.divisor} />
 
-                <ScrollView style={{ maxHeight: 180 }}>
+                <View>
                   {pedidoSeleccionado.articulos.map((art, i) => (
                     <View key={i} style={styles.filaBoletaItem}>
                       <Text style={styles.nombreBoleta}>{art.cantidad}x {art.nombre}</Text>
                       <Text style={styles.subtotalBoleta}>{art.subtotal == null ? "No registrado" : `S/ ${art.subtotal.toFixed(2)}`}</Text>
                     </View>
                   ))}
-                </ScrollView>
+                </View>
 
                 <View style={styles.divisor} />
 
@@ -266,7 +274,7 @@ export default function Compras({ navigation }) {
                   <Text style={styles.totalBoleta}>TOTAL:</Text>
                   <Text style={styles.totalBoleta}>S/ {pedidoSeleccionado.total.toFixed(2)}</Text>
                 </View>
-              </>
+              </ScrollView>
             )}
 
             {pedidoSeleccionado && <>
