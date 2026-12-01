@@ -52,8 +52,8 @@ export default function Registro({ navigation }) {
       setMensaje('Ingrese su dirección');
       return;
     }
-    if (clave.length < 6) {
-      setMensaje('La contraseña debe tener 6 caracteres');
+    if (clave.length < 8) {
+      setMensaje('La contraseña debe tener al menos 8 caracteres');
       return;
     }
     if (clave !== clave2) {
@@ -157,10 +157,10 @@ export default function Registro({ navigation }) {
           <View style={styles.cajaClave}>
             <TextInput
               style={styles.inputClave}
-              placeholder="Mínimo 6 caracteres"
+              placeholder="Mínimo 8 caracteres"
               value={clave}
               onChangeText={setClave}
-              secureTextEntry={!verClave}
+              placeholderTextColor="#8290A4" secureTextEntry={!verClave}
             />
             <TouchableOpacity onPress={() => setVerClave(!verClave)}>
               <Ionicons name={verClave ? 'eye-off' : 'eye'} size={20} color="#8A93A6" />
@@ -174,7 +174,7 @@ export default function Registro({ navigation }) {
               placeholder="Repite tu contraseña"
               value={clave2}
               onChangeText={setClave2}
-              secureTextEntry={!verClave2}
+              placeholderTextColor="#8290A4" secureTextEntry={!verClave2}
             />
             <TouchableOpacity onPress={() => setVerClave2(!verClave2)}>
               <Ionicons name={verClave2 ? 'eye-off' : 'eye'} size={20} color="#8A93A6" />
@@ -263,6 +263,7 @@ const styles = StyleSheet.create({
     marginBottom: 5,
   },
   input: {
+    color: '#0D1B3E',
     borderWidth: 1,
     borderColor: '#E8ECF4',
     backgroundColor: '#F8FAFD',
@@ -280,6 +281,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   inputClave: {
+    color: '#0D1B3E',
     flex: 1,
     paddingVertical: 12,
     fontSize: 14,

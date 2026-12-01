@@ -199,7 +199,7 @@ function Almacen() {
         }}
       />
       <Pestanas.Screen
-        name="Kardex"
+        name="Movimientos"
         component={MovimientosAlmacen}
         options={{
           tabBarIcon: ({ color, size }) => (

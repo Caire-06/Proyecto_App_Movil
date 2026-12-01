@@ -14,7 +14,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { obtenerSesion } from '../../guardado/guardadoAcceso';
 import { obtenerPerfil, solicitar } from '../../servicios/api';
 
-const PRODUCTOS_CARRITO = '@productos_carrito';
+import { claveCarrito, sincronizarCarrito } from '../../servicios/carritoService';
 const TASA_IGV = 0.18;
 
 // Métodos de pago disponibles en el checkout.
@@ -38,13 +38,25 @@ export default function Checkout({ navigation }) {
   const [notas, setNotas] = useState('');
   const [mensaje, setMensaje] = useState('');
   const [enviando, setEnviando] = useState(false);
+  const [consultando, setConsultando] = useState(false);
+  const consultarDocumento = async () => {
+    if (consultando || documento.length !== largoDocumento) return;
+    setConsultando(true); setMensaje('');
+    try {
+      const d = await solicitar(`/api/documentos/${esFactura ? 'ruc' : 'dni'}/${documento}`);
+      if (esFactura) { setRazonSocial(d.razonSocial || ''); if (d.estado && d.estado.toUpperCase() !== 'ACTIVO') setMensaje('El RUC consultado no figura activo. Revisa los datos.'); }
+      else setNombre([d.nombres,d.apellidoPaterno,d.apellidoMaterno].filter(Boolean).join(' '));
+    } catch(e) { setMensaje(e.message || 'No se pudo consultar el documento.'); }
+    finally { setConsultando(false); }
+  };
 
   // Carga el carrito y precarga los datos del perfil.
   useEffect(() => {
     const cargar = async () => {
       try {
-        const guardado = await AsyncStorage.getItem(PRODUCTOS_CARRITO);
-        setItems(guardado ? JSON.parse(guardado) : []);
+        const {items: actualizados, cambio} = await sincronizarCarrito(await claveCarrito());
+        setItems(actualizados);
+        if (cambio) Alert.alert("Carrito actualizado", "Revisa los importes y cantidades.");
 
         const sesion = await obtenerSesion();
         if (sesion) {
@@ -63,6 +75,8 @@ export default function Checkout({ navigation }) {
         } catch (errorPerfil) {
           // Si no se puede leer el perfil se mantienen los datos de la sesión.
         }
+      } catch (error) {
+        Alert.alert("No se pudo cargar el carrito", error.message);
       } finally {
         setCargando(false);
       }
@@ -83,15 +97,16 @@ export default function Checkout({ navigation }) {
   // Al cambiar de comprobante se limpia el documento porque cambia de tipo.
   const cambiarComprobante = (valor) => {
     setComprobante(valor);
-    setDocumento('');
+    setDocumento(''); setRazonSocial('');
   };
 
   const cambiarDocumento = (texto) => {
     const soloNumeros = texto.replace(/[^0-9]/g, '');
-    setDocumento(soloNumeros.slice(0, largoDocumento));
+    setDocumento(soloNumeros.slice(0, largoDocumento)); if (esFactura) setRazonSocial('');
   };
 
   const pagar = async () => {
+    if (enviando || consultando) return;
     setMensaje('');
 
     if (items.length === 0) {
@@ -125,21 +140,32 @@ export default function Checkout({ navigation }) {
 
     try {
       setEnviando(true);
+      const clave = await claveCarrito();
+      const verificado = await sincronizarCarrito(clave);
+      if (verificado.cambio || JSON.stringify(verificado.items.map(i => [i.id,i.cantidad,i.precio])) !== JSON.stringify(items.map(i => [i.id,i.cantidad,i.precio]))) {
+        setItems(verificado.items); setMensaje('El carrito cambió. Revisa los datos y confirma nuevamente.'); return;
+      }
 
       // Registra el pedido en el backend con los productos del carrito.
-      await solicitar('/api/pedidos', {
+      const pedido = await solicitar('/api/pedidos', {
         metodo: 'POST',
         cuerpo: {
+          nombre: nombre.trim(), correo: correo.trim(), telefono: telefono.trim(), direccion: direccion.trim(),
+          comprobante, documento, razonSocial: esFactura ? razonSocial.trim() : null, metodoPago, notas: notas.trim(),
           productos: items.map((item) => ({
             productoId: Number(item.id),
             cantidad: Number(item.cantidad) || 1,
+            precioEsperado: Number(item.precio),
           })),
         },
       });
 
-      await AsyncStorage.removeItem(PRODUCTOS_CARRITO);
+      await AsyncStorage.removeItem(clave);
       setItems([]);
-      Alert.alert('Compra registrada', 'Tu pedido se registró correctamente.', [
+      let correoEstado = 'El comprobante está disponible en Mis compras.';
+      try { await solicitar(`/api/comprobantes/${pedido.idPedido}/correo`, {metodo:'POST'}); correoEstado = 'El comprobante fue aceptado para envío por correo.'; }
+      catch { correoEstado = 'No se pudo enviar el correo. Puedes reenviarlo desde Mis compras.'; }
+      Alert.alert('Compra registrada', 'Tu pedido de demostración se registró. No se realizó un cobro real. ' + correoEstado, [
         {
           text: 'Ver mis compras',
           onPress: () => navigation.navigate('Principal', { screen: 'Compras' }),
@@ -236,6 +262,7 @@ export default function Checkout({ navigation }) {
         <View style={styles.filaOpciones}>
           <TouchableOpacity
             style={[styles.opcionComprobante, !esFactura && styles.opcionActiva]}
+            disabled={consultando || enviando}
             onPress={() => cambiarComprobante('boleta')}
             activeOpacity={0.85}
           >
@@ -245,6 +272,7 @@ export default function Checkout({ navigation }) {
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.opcionComprobante, esFactura && styles.opcionActiva]}
+            disabled={consultando || enviando}
             onPress={() => cambiarComprobante('factura')}
             activeOpacity={0.85}
           >
@@ -258,6 +286,7 @@ export default function Checkout({ navigation }) {
         <TextInput
           style={styles.input}
           value={documento}
+          editable={!consultando && !enviando}
           onChangeText={cambiarDocumento}
           keyboardType="numeric"
           maxLength={largoDocumento}
@@ -267,6 +296,9 @@ export default function Checkout({ navigation }) {
           {esFactura ? 'Ingresa el RUC de 11 dígitos' : 'Ingresa tu DNI de 8 dígitos'}
         </Text>
 
+        <TouchableOpacity disabled={consultando || enviando || documento.length !== largoDocumento} onPress={consultarDocumento} style={{padding:12,backgroundColor:'#E6F0FC',borderRadius:8,marginVertical:8}}>
+          <Text style={{color:'#1E65C0',textAlign:'center',fontWeight:'600'}}>{consultando ? 'Consultando…' : `Consultar ${esFactura ? 'RUC' : 'DNI'}`}</Text>
+        </TouchableOpacity>
         {esFactura && (
           <>
             <Text style={styles.etiqueta}>Razón social *</Text>
@@ -279,7 +311,7 @@ export default function Checkout({ navigation }) {
           </>
         )}
 
-        <Text style={styles.seccion}>Método de pago</Text>
+        <Text style={styles.seccion}>Método de pago (simulación)</Text>
         <View style={styles.filaPagos}>
           {metodosPago.map((metodo) => {
             const activo = metodoPago === metodo.valor;

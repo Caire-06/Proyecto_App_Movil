@@ -1,3 +1,4 @@
+import { usePaginacion, Paginacion } from '../../utilidades/Paginacion';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useState } from 'react';
@@ -36,6 +37,7 @@ const estadoProducto = (producto) => {
 
 export default function ProductosAdmin() {
   const [productos, setProductos] = useState([]);
+  const paginacion = usePaginacion(productos, '');
   const [categorias, setCategorias] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [refrescando, setRefrescando] = useState(false);
@@ -186,7 +188,8 @@ export default function ProductosAdmin() {
         </View>
       ) : (
         <FlatList
-          data={productos}
+          data={paginacion.datos}
+          ListFooterComponent={<Paginacion {...paginacion} />} 
           keyExtractor={(item) => String(item.id)}
           renderItem={renderProducto}
           ListHeaderComponent={cabecera}

@@ -1,3 +1,4 @@
+import { usePaginacion, Paginacion } from '../../utilidades/Paginacion';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
@@ -17,16 +18,23 @@ import {
 import { listarCategorias, listarProductos } from '../../servicios/api';
 import { fuenteImagen } from '../../utilidades/imagenesProducto';
 
-const PRODUCTOS_CARRITO = '@productos_carrito';
+import { claveCarrito } from '../../servicios/carritoService';
 const imagenPorDefecto = require('../../../assets/logo-sautex.png');
 
-export async function agregarAlCarrito(producto) {
+let colaCarrito = Promise.resolve();
+export function agregarAlCarrito(producto) {
+  const tarea = colaCarrito.then(() => agregarInterno(producto));
+  colaCarrito = tarea.catch(() => {});
+  return tarea;
+}
+async function agregarInterno(producto) {
   if (!producto || Number(producto.stock ?? 0) <= 0) {
     return { ok: false, mensaje: 'Este producto no tiene stock disponible.' };
   }
 
   try {
-    const datosActuales = await AsyncStorage.getItem(PRODUCTOS_CARRITO);
+    const clave = await claveCarrito();
+    const datosActuales = await AsyncStorage.getItem(clave);
     const carrito = datosActuales ? JSON.parse(datosActuales) : [];
     const idProd = String(producto.id);
     const indice = carrito.findIndex((item) => String(item.id) === idProd);
@@ -44,6 +52,9 @@ export async function agregarAlCarrito(producto) {
       }
       carrito[indice] = {
         ...carrito[indice],
+        ...producto,
+        id: idProd,
+        foto: fotoResuelta,
         cantidad: nuevaCantidad,
       };
     } else {
@@ -56,7 +67,7 @@ export async function agregarAlCarrito(producto) {
       });
     }
 
-    await AsyncStorage.setItem(PRODUCTOS_CARRITO, JSON.stringify(carrito));
+    await AsyncStorage.setItem(clave, JSON.stringify(carrito));
     return { ok: true, mensaje: `${producto.nombre} se agregó al carrito.` };
   } catch (error) {
     console.error('Error al agregar el producto al carrito:', error);
@@ -139,6 +150,8 @@ export default function Catalogo() {
     const resultado = await agregarAlCarrito(producto);
     Alert.alert(resultado.ok ? 'Producto agregado' : 'No se pudo agregar', resultado.mensaje);
   };
+
+  const paginacion = usePaginacion(productosFiltrados, JSON.stringify([busqueda, categoriaSeleccionada]));
 
   return (
     <View style={styles.fondo}>
@@ -231,7 +244,7 @@ export default function Catalogo() {
             />
           }
         >
-          {productosFiltrados.map((producto) => {
+          {paginacion.datos.map((producto) => {
             const stockActual = Number(producto.stock ?? 0);
             const sinStock = stockActual <= 0;
             const imgSource =
@@ -269,6 +282,7 @@ export default function Catalogo() {
               </View>
             );
           })}
+        <Paginacion {...paginacion} />
         </ScrollView>
       )}
     </View>

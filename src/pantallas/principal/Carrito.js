@@ -1,22 +1,27 @@
-import React, { useState, useCallback } from 'react';
-import { StyleSheet, Text, View, FlatList, TouchableOpacity, Image } from 'react-native';
+import React, { useState, useCallback, useRef } from 'react';
+import { StyleSheet, Text, View, FlatList, TouchableOpacity, Image, Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 
-const PRODUCTOS_CARRITO = '@productos_carrito';
+import { claveCarrito, sincronizarCarrito } from '../../servicios/carritoService';
 
 export default function Carrito({ navigation }) {
   const [items, setItems] = useState([]);
+  const ocupado = useRef(false);
+  const claveActual = useRef(null);
 
   // Carga productos del carrito
   const cargarCarrito = useCallback(async () => {
     try {
-      const datos = await AsyncStorage.getItem(PRODUCTOS_CARRITO);
-      const productos = datos ? JSON.parse(datos) : [];
+      const clave = await claveCarrito();
+      const {items: productos, cambio} = await sincronizarCarrito(clave);
+      claveActual.current = clave;
       setItems(productos);
+      if (cambio) Alert.alert("Carrito actualizado", "Se actualizaron precios o disponibilidad.");
     } catch (error) {
-      console.error('Error al cargar el carrito:', error);
+      setItems([]);
+      Alert.alert('No se pudo verificar el carrito', error.message);
     }
   }, []);
 
@@ -28,6 +33,14 @@ export default function Carrito({ navigation }) {
 
   // Aumentar en 1 unidad (+)
   const aumentarCantidad = async (productoId) => {
+    if (ocupado.current || !claveActual.current) return;
+    ocupado.current = true;
+    const clave = claveActual.current;
+    try {
+    const producto = items.find(i => i.id === productoId);
+    if (!producto || Number(producto.cantidad) >= Number(producto.stock)) {
+      Alert.alert("Stock insuficiente", "No hay más unidades disponibles."); return;
+    }
     const actualizados = items.map(item => {
       if (item.id === productoId) {
         return { ...item, cantidad: (Number(item.cantidad) || 1) + 1 };
@@ -35,11 +48,17 @@ export default function Carrito({ navigation }) {
       return item;
     });
     setItems(actualizados);
-    await AsyncStorage.setItem(PRODUCTOS_CARRITO, JSON.stringify(actualizados));
+    await AsyncStorage.setItem(clave, JSON.stringify(actualizados));
+    } catch (error) { Alert.alert('Error del carrito', error.message); await cargarCarrito(); }
+    finally { ocupado.current = false; }
   };
 
   // Disminuir en 1 unidad (-). Si llega a 1 y presiona menos, se retira del carrito
   const disminuirCantidad = async (productoId) => {
+    if (ocupado.current || !claveActual.current) return;
+    ocupado.current = true;
+    const clave = claveActual.current;
+    try {
     let actualizados = [];
     for (const item of items) {
       if (item.id === productoId) {
@@ -52,20 +71,34 @@ export default function Carrito({ navigation }) {
       }
     }
     setItems(actualizados);
-    await AsyncStorage.setItem(PRODUCTOS_CARRITO, JSON.stringify(actualizados));
+    await AsyncStorage.setItem(clave, JSON.stringify(actualizados));
+    } catch (error) { Alert.alert('Error del carrito', error.message); await cargarCarrito(); }
+    finally { ocupado.current = false; }
   };
 
   // Eliminar el producto directamente sin confirmaciones
   const eliminarProducto = async (productoId) => {
+    if (ocupado.current || !claveActual.current) return;
+    ocupado.current = true;
+    const clave = claveActual.current;
+    try {
     const actualizados = items.filter(item => item.id !== productoId);
     setItems(actualizados);
-    await AsyncStorage.setItem(PRODUCTOS_CARRITO, JSON.stringify(actualizados));
+    await AsyncStorage.setItem(clave, JSON.stringify(actualizados));
+    } catch (error) { Alert.alert('Error del carrito', error.message); await cargarCarrito(); }
+    finally { ocupado.current = false; }
   };
 
   // Vaciar todo el carrito en un solo toque
   const vaciarCarrito = async () => {
+    if (ocupado.current || !claveActual.current) return;
+    ocupado.current = true;
+    const clave = claveActual.current;
+    try {
     setItems([]);
-    await AsyncStorage.removeItem(PRODUCTOS_CARRITO);
+    await AsyncStorage.removeItem(clave);
+    } catch (error) { Alert.alert('Error del carrito', error.message); await cargarCarrito(); }
+    finally { ocupado.current = false; }
   };
 
   // Resumen del carrito: subtotal, IGV (18%) y total, igual que el backend

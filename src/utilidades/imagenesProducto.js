@@ -1,6 +1,11 @@
 import * as ImagePicker from 'expo-image-picker';
 
 const imagenesLocales = {
+  // Referencias ilustrativas reutilizadas; reemplazar con fotos exactas si se dispone de ellas.
+  'hilo-algodon.jpg': require('../../assets/hilo-algodon.jpg'),
+  'hilo-nylon210.jpg': require('../../assets/hilo-nylon210.jpg'),
+  'hilo-poliester250.jpg': require('../../assets/hilo-poliester250.jpg'),
+  'hilo-texturizado150.jpg': require('../../assets/hilo-texturizado150.jpg'),
   'hilo-polieter150.jpg': require('../../assets/hilo-polieter150.jpg'),
   'hilo-nylon.jpg': require('../../assets/hilo-nylon.jpg'),
   'hilo-poliester300.jpg': require('../../assets/hilo-poliester300.jpg'),
@@ -45,7 +50,7 @@ export async function elegirImagen() {
   }
 
   if (!archivo.base64) {
-    return { imagen: archivo.uri };
+    return { error: 'No se pudo convertir la imagen. Elige otra fotografía.' };
   }
 
   const tipo = archivo.mimeType || 'image/jpeg';

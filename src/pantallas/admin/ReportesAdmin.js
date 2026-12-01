@@ -1,7 +1,8 @@
+import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -48,9 +49,7 @@ export default function ReportesAdmin() {
   }, [filtro]);
 
   // Actualiza los datos cuando cambia el período.
-  useEffect(() => {
-    cargarReporte();
-  }, [cargarReporte]);
+  useFocusEffect(useCallback(() => { cargarReporte(); }, [cargarReporte]));
 
   const actualizar = () => {
     setActualizando(true);
@@ -247,8 +246,7 @@ export default function ReportesAdmin() {
           <div class="cabecera">
             <div>
               <p class="empresa">SAUTEX E.I.R.L.</p>
-              <p class="subempresa">Comercialización de Hilos Industriales · RUC: 20601234567</p>
-              <p class="subempresa">Jr. América 751, Urb. San Pablo, La Victoria, Lima</p>
+              <p class="subempresa">Comercialización de Hilos Industriales</p>
             </div>
             <div class="meta">
               <div class="etiqueta-periodo">PERÍODO: ${escaparHtml(filtro.toUpperCase())}</div>
@@ -278,7 +276,7 @@ export default function ReportesAdmin() {
             </div>
           </div>
 
-          <h2 class="titulo-doc">Distribución de Ventas por Categoría</h2>
+          <h2 class="titulo-doc">Distribución de Unidades Vendidas por Categoría</h2>
 
           <table>
             <thead>
@@ -370,7 +368,7 @@ export default function ReportesAdmin() {
       imprimirEnWeb(html);
       Alert.alert(
         'Vista PDF en navegador',
-        'Guarda el archivo como PDF desde el diálogo de impresión. En celular Android este botón abre directamente WhatsApp y otras apps para compartir el PDF.'
+        'Guarda el archivo como PDF desde el diálogo de impresión. En celular Android este botón abre el menú de aplicaciones disponibles para compartir el PDF.'
       );
       return;
     }
@@ -494,7 +492,7 @@ export default function ReportesAdmin() {
             </View>
 
             <Text style={styles.seccion}>
-              Ventas por categoría
+              Unidades vendidas por categoría
             </Text>
 
             {info.ventasPorCategoria?.length > 0 ? (
@@ -560,7 +558,7 @@ export default function ReportesAdmin() {
                 ) : (
                   <Ionicons name="share-social-outline" size={18} color="#fff" />
                 )}
-                <Text style={styles.textoAccionPdf}>Enviar WhatsApp</Text>
+                <Text style={styles.textoAccionPdf}>Compartir PDF</Text>
               </TouchableOpacity>
             </View>
           </>

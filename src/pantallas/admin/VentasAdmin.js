@@ -1,3 +1,5 @@
+import { usePaginacion, Paginacion } from '../../utilidades/Paginacion';
+import { useFocusEffect } from '@react-navigation/native';
 
 import {
   StyleSheet,
@@ -11,15 +13,19 @@ import {
   RefreshControl,
 } from 'react-native';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 
 import {
   listarPedidos,
   obtenerPedido,
+  solicitar,
 } from '../../servicios/api';
 
 export default function VentasAdmin() {
   const [ventas, setVentas] = useState([]);
+  const paginacion = usePaginacion(ventas, '');
+  const [enviandoCorreo,setEnviandoCorreo]=useState(false);
+  const reenviar=async(id)=>{if(enviandoCorreo)return;setEnviandoCorreo(true);try{await solicitar(`/api/comprobantes/${id}/correo`,{metodo:'POST'});Alert.alert('Comprobante','Aceptado para envío.');}catch(e){Alert.alert('Comprobante','No se pudo enviar. Inténtalo más tarde.');}finally{setEnviandoCorreo(false);try{setVentaSeleccionada(await obtenerPedido(id));}catch{}}};
   const [cargando, setCargando] = useState(true);
   const [actualizando, setActualizando] = useState(false);
   const [ventaSeleccionada, setVentaSeleccionada] = useState(null);
@@ -37,9 +43,7 @@ export default function VentasAdmin() {
     }
   }, []);
 
-  useEffect(() => {
-    cargarVentas();
-  }, [cargarVentas]);
+  useFocusEffect(useCallback(() => { cargarVentas(); }, [cargarVentas]));
 
   const actualizarLista = () => {
     setActualizando(true);
@@ -120,7 +124,8 @@ export default function VentasAdmin() {
       <Text style={styles.titulo}>Ventas</Text>
 
       <FlatList
-        data={ventas}
+        data={paginacion.datos}
+          ListFooterComponent={<Paginacion {...paginacion} />} 
         keyExtractor={(item) => String(item.idPedido)}
         renderItem={renderVenta}
         refreshControl={
@@ -160,6 +165,10 @@ export default function VentasAdmin() {
                   Fecha: {ventaSeleccionada.fechaGeneracion}
                 </Text>
 
+                {!!ventaSeleccionada.comprobante && <Text style={styles.dato}>Comprobante solicitado: {ventaSeleccionada.comprobante} · {ventaSeleccionada.documento}</Text>}
+                {!!ventaSeleccionada.razonSocial && <Text style={styles.dato}>{ventaSeleccionada.razonSocial}</Text>}
+                {!!ventaSeleccionada.metodoPago && <Text style={styles.dato}>Pago simulado: {ventaSeleccionada.metodoPago}</Text>}
+                {!!ventaSeleccionada.direccion && <Text style={styles.dato}>Entrega: {ventaSeleccionada.direccion}</Text>}
                 <Text style={styles.subtitulo}>Productos</Text>
 
                 <FlatList
@@ -176,10 +185,10 @@ export default function VentasAdmin() {
                         Cantidad: {item.cantidad}
                       </Text>
                       <Text style={styles.dato}>
-                        Precio: {moneda(item.precioUnitario)}
+                        Precio: {item.precioUnitario == null ? "No registrado" : moneda(item.precioUnitario)}
                       </Text>
                       <Text style={styles.dato}>
-                        Importe: {moneda(item.importe)}
+                        Importe: {item.importe == null ? "No registrado" : moneda(item.importe)}
                       </Text>
                     </View>
                   )}
@@ -206,6 +215,8 @@ export default function VentasAdmin() {
                   Estado: {estadoInfo(ventaSeleccionada.estado).texto}
                 </Text>
 
+                <Text style={styles.dato}>Correo del comprobante: {ventaSeleccionada.estadoCorreo || 'PENDIENTE'}</Text>
+                {!!ventaSeleccionada.comprobante && <TouchableOpacity disabled={enviandoCorreo} style={styles.botonCerrar} onPress={()=>reenviar(ventaSeleccionada.idPedido)}><Text style={styles.textoBoton}>{enviandoCorreo?'Enviando…':'Reenviar comprobante'}</Text></TouchableOpacity>}
                 <TouchableOpacity
                   style={styles.botonCerrar}
                   onPress={() => setVentaSeleccionada(null)}

@@ -1,3 +1,4 @@
+import { usePaginacion, Paginacion } from '../../utilidades/Paginacion';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useState } from 'react';
@@ -88,6 +89,8 @@ export default function PedidosAlmacen({ navigation }) {
   ];
 
   const visibles = pedidos.filter((pedido) => pedido.estado === filtro);
+  const paginacion = usePaginacion(visibles, filtro);
+
 
   const cabecera = (
     <View style={styles.cabecera}>
@@ -151,7 +154,7 @@ export default function PedidosAlmacen({ navigation }) {
             <Text style={styles.textoVacio}>No hay pedidos en este estado</Text>
           </View>
         ) : (
-          visibles.map((pedido) => {
+          paginacion.datos.map((pedido) => {
             const info = infoEstado(pedido.estado);
             const procesando = procesandoId === pedido.idPedido;
             return (
@@ -166,7 +169,10 @@ export default function PedidosAlmacen({ navigation }) {
                   </View>
                 </View>
 
-                <Text style={styles.cliente}>{pedido.cliente}</Text>
+                <Text style={styles.cliente}>{pedido.nombre || pedido.cliente}</Text>
+                {!!pedido.direccion && <Text style={styles.dato}>Entrega: {pedido.direccion}</Text>}
+                {!!pedido.telefono && <Text style={styles.dato}>Teléfono: {pedido.telefono}</Text>}
+                {!!pedido.notas && <Text style={styles.dato}>Notas: {pedido.notas}</Text>}
 
                 <View style={styles.divisor} />
 
@@ -176,7 +182,7 @@ export default function PedidosAlmacen({ navigation }) {
                       <Text style={styles.cantidad}>{item.cantidad}x </Text>
                       {item.nombre}
                     </Text>
-                    <Text style={styles.importe}>{formatearMoneda(item.importe)}</Text>
+                    <Text style={styles.importe}>{item.importe == null ? "No registrado" : formatearMoneda(item.importe)}</Text>
                   </View>
                 ))}
 
@@ -207,6 +213,7 @@ export default function PedidosAlmacen({ navigation }) {
             );
           })
         )}
+        <Paginacion {...paginacion} />
       </ScrollView>
     </View>
   );

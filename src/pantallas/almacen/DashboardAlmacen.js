@@ -208,10 +208,10 @@ export default function DashboardAlmacen({ navigation }) {
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.accion}
-              onPress={() => navigation.navigate('Kardex')}
+              onPress={() => navigation.navigate('Movimientos')}
             >
               <Ionicons name="swap-vertical" size={22} color="#1E65C0" />
-              <Text style={styles.accionTexto}>Ver kardex</Text>
+              <Text style={styles.accionTexto}>Ver movimientos</Text>
             </TouchableOpacity>
           </View>
 

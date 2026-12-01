@@ -1,3 +1,4 @@
+import { usePaginacion, Paginacion } from '../../utilidades/Paginacion';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useEffect, useState } from 'react';
@@ -35,6 +36,7 @@ const estadoProducto = (stockNumero) => {
 
 export default function InventarioAlmacen() {
   const [productos, setProductos] = useState([]);
+  const paginacion = usePaginacion(productos, '');
   const [cargando, setCargando] = useState(true);
   const [refrescando, setRefrescando] = useState(false);
   const [mensaje, setMensaje] = useState('');
@@ -250,7 +252,8 @@ export default function InventarioAlmacen() {
         </View>
       ) : (
         <FlatList
-          data={productos}
+          data={paginacion.datos}
+          ListFooterComponent={<Paginacion {...paginacion} />} 
           keyExtractor={(item) => String(item.id)}
           renderItem={renderProducto}
           showsVerticalScrollIndicator={false}

@@ -1,264 +1,32 @@
+import { useState, useEffect, useRef } from 'react';
+import { Text, View, TextInput, TouchableOpacity, StyleSheet, ScrollView, ActivityIndicator, KeyboardAvoidingView, Platform, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useState } from 'react';
-import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, Text, View, Image, TextInput, TouchableOpacity, ScrollView } from 'react-native';
-
-const CLAVE_RECUPERACION_LOCAL = 'sautex_recuperacion_local';
-
-export default function Recuperar({ navigation }) {
-  const [paso, setPaso] = useState(1);
-  const [correo, setCorreo] = useState('');
-  const [codigoGen, setCodigoGen] = useState('');
-  const [codigo, setCodigo] = useState('');
-  const [nueva, setNueva] = useState('');
-  const [verNueva, setVerNueva] = useState(false);
-  const [mensaje, setMensaje] = useState('');
-
-  // Genera un código local, sin llamar al backend.
-  const enviarCodigo = () => {
-    setMensaje('');
-    if (!correo.includes('@') || !correo.includes('.')) {
-      setMensaje('Ingrese un correo válido');
-      return;
-    }
-
-    const numero = Math.floor(1000 + Math.random() * 9000).toString();
-    setCodigoGen(numero);
-    setPaso(2);
-  };
-
-  // Guarda el cambio solo en este teléfono.
-  const cambiarClave = async () => {
-    setMensaje('');
-    if (codigo.trim() === '') {
-      setMensaje('Ingrese el código');
-      return;
-    }
-    if (codigo.trim() !== codigoGen) {
-      setMensaje('El código no es correcto');
-      return;
-    }
-    if (nueva.length < 6) {
-      setMensaje('La nueva contraseña debe tener 6 caracteres');
-      return;
-    }
-
-    try {
-      const texto = await AsyncStorage.getItem(CLAVE_RECUPERACION_LOCAL);
-      const registros = texto ? JSON.parse(texto) : {};
-      registros[correo.trim().toLowerCase()] = {
-        clave: nueva,
-        fecha: new Date().toISOString(),
-      };
-      await AsyncStorage.setItem(CLAVE_RECUPERACION_LOCAL, JSON.stringify(registros));
-      setMensaje('Contraseña guardada solo en este teléfono');
-      setCodigo('');
-      setNueva('');
-    } catch (error) {
-      setMensaje('No se pudo guardar la contraseña en este teléfono');
-    }
-  };
-
-  return (
-    <View style={styles.fondo}>
-      <View style={styles.arriba}>
-        <Image source={require('../../../assets/logo-sautex.png')} style={styles.logoPequeno} />
-        <Text style={styles.tituloSautex}>SAUTEX</Text>
-        <Text style={styles.subSautex}>E.I.R.L.</Text>
-      </View>
-
-      <View style={styles.tarjeta}>
-        <ScrollView showsVerticalScrollIndicator={false}>
-          <Text style={styles.titulo}>Recuperar contraseña</Text>
-          <Text style={styles.subtitulo}>Se generará un código en este dispositivo</Text>
-          <Text style={styles.notaLocal}>Solo local: no cambia la contraseña del servidor.</Text>
-
-          {paso === 1 && (
-            <View>
-              <Text style={styles.etiqueta}>Correo electrónico</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="tu@correo.com"
-                value={correo}
-                onChangeText={setCorreo}
-                keyboardType="email-address"
-              />
-              {mensaje !== '' && <Text style={styles.mensaje}>{mensaje}</Text>}
-              <TouchableOpacity style={styles.boton} onPress={enviarCodigo}>
-                <Text style={styles.textoBoton}>Generar código</Text>
-              </TouchableOpacity>
-            </View>
-          )}
-
-          {paso === 2 && (
-            <View>
-              <Text style={styles.codigo}>Su código es: {codigoGen}</Text>
-              <Text style={styles.etiqueta}>Código</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="4 dígitos"
-                value={codigo}
-                onChangeText={setCodigo}
-                keyboardType="numeric"
-                maxLength={4}
-              />
-              <Text style={styles.etiqueta}>Nueva contraseña</Text>
-              <View style={styles.cajaClave}>
-                <TextInput
-                  style={styles.inputClave}
-                  placeholder="Mínimo 6 caracteres"
-                  value={nueva}
-                  onChangeText={setNueva}
-                  secureTextEntry={!verNueva}
-                />
-                <TouchableOpacity onPress={() => setVerNueva(!verNueva)}>
-                  <Ionicons name={verNueva ? 'eye-off' : 'eye'} size={20} color="#8A93A6" />
-                </TouchableOpacity>
-              </View>
-              {mensaje !== '' && <Text style={styles.mensaje}>{mensaje}</Text>}
-              <TouchableOpacity style={styles.boton} onPress={cambiarClave}>
-                <Text style={styles.textoBoton}>Cambiar contraseña</Text>
-              </TouchableOpacity>
-            </View>
-          )}
-
-          <TouchableOpacity onPress={() => navigation.navigate('InicioSesion')}>
-            <Text style={styles.enlace}>
-              Volver al <Text style={styles.enlaceAzul}>inicio de sesión</Text>
-            </Text>
-          </TouchableOpacity>
-        </ScrollView>
-      </View>
-      <StatusBar style="light" />
-    </View>
-  );
+import { solicitar } from '../../servicios/api';
+const AZUL='#1E65C0', OSCURO='#0D1B3E';
+export default function Recuperar({navigation}) {
+ const [correo,setCorreo]=useState(''), [codigo,setCodigo]=useState(''), [clave,setClave]=useState(''), [confirmar,setConfirmar]=useState('');
+ const [paso,setPaso]=useState(1), [ocupado,setOcupado]=useState(false), [error,setError]=useState(''), [aviso,setAviso]=useState(''), [vence,setVence]=useState(0), [restante,setRestante]=useState(0), [ticket,setTicket]=useState(''), [visible,setVisible]=useState(false), [visible2,setVisible2]=useState(false);
+ const otp=useRef(null), bloqueo=useRef(false);
+ useEffect(()=>{const actualizar=()=>setRestante(Math.max(0,Math.ceil((vence-Date.now())/1000)));actualizar();const t=setInterval(actualizar,1000);return()=>clearInterval(t);},[vence]);
+ const ejecutar=async(fn)=>{if(bloqueo.current)return;bloqueo.current=true;setOcupado(true);setError('');try{await fn();}catch(e){setError(e.message||'No se pudo completar la operación.');}finally{bloqueo.current=false;setOcupado(false);}};
+ const enviar=()=>{if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo.trim())){setError('Ingresa un correo válido.');return;} ejecutar(async()=>{await solicitar('/api/auth/recuperacion/solicitar',{metodo:'POST',conToken:false,cuerpo:{correo:correo.trim()}});setCodigo('');setTicket('');setVence(Date.now()+60000);setRestante(60);setPaso(2);setAviso('Si el correo está registrado, recibirás un código válido durante 5 minutos.');});};
+ const verificar=()=>{if(codigo.length!==6){setError('Ingresa los seis dígitos.');return;}ejecutar(async()=>{const r=await solicitar('/api/auth/recuperacion/verificar',{metodo:'POST',conToken:false,cuerpo:{correo:correo.trim(),codigo}});if(!r?.ticket)throw new Error('No se pudo verificar el código.');setTicket(r.ticket);setCodigo('');setAviso('');setPaso(3);});};
+ const cambiar=()=>{if(clave.length<8||clave!==confirmar){setError('Usa al menos 8 caracteres y confirma la misma contraseña.');return;}ejecutar(async()=>{await solicitar('/api/auth/recuperacion/cambiar',{metodo:'POST',conToken:false,cuerpo:{correo:correo.trim(),ticket,clave}});setTicket('');setClave('');setConfirmar('');setPaso(4);});};
+ const reiniciar=()=>{setPaso(1);setCodigo('');setTicket('');setClave('');setConfirmar('');setError('');setAviso('');};
+ const titulos=['Recupera tu acceso','Verifica tu correo','Crea una nueva contraseña','¡Contraseña actualizada!'];
+ const campo=(valor,cambiarValor,mostrar,alternar,placeholder)=> <View style={s.campo}><Ionicons name="lock-closed-outline" size={19} color="#64748B"/><TextInput style={s.entrada} value={valor} onChangeText={cambiarValor} placeholder={placeholder} placeholderTextColor="#8290A4" secureTextEntry={!mostrar} autoCapitalize="none" editable={!ocupado}/><TouchableOpacity onPress={alternar} accessibilityLabel={mostrar?'Ocultar contraseña':'Mostrar contraseña'}><Ionicons name={mostrar?'eye-off-outline':'eye-outline'} size={22} color="#64748B"/></TouchableOpacity></View>;
+ return <KeyboardAvoidingView style={{flex:1,backgroundColor:'#F0F3F8'}} behavior={Platform.OS==='ios'?'padding':undefined}><ScrollView contentContainerStyle={s.fondo} keyboardShouldPersistTaps="handled">
+ <View style={s.cabecera}><TouchableOpacity disabled={ocupado} onPress={()=>paso===1||paso===4?navigation.goBack():reiniciar()} style={s.atras}><Ionicons name="arrow-back" color="#fff" size={24}/></TouchableOpacity><Text style={s.marca}>S A U T E X</Text><Text style={s.submarca}>E.I.R.L.</Text></View>
+ <View style={s.tarjeta}>
+ {paso<4&&<><View style={s.pasos}>{['Correo','Código','Contraseña'].map((t,i)=><View key={t} style={s.paso}><View style={[s.barra,i<paso&&{backgroundColor:AZUL}]}/><Text style={[s.pasoTexto,i===paso-1&&{color:AZUL,fontWeight:'700'}]}>{t}</Text></View>)}</View><Text style={s.etapa}>PASO {paso} DE 3</Text></>}
+ <View style={s.icono}><Ionicons name={['mail-outline','shield-checkmark-outline','lock-closed-outline','checkmark-circle-outline'][paso-1]} color={AZUL} size={34}/></View><Text style={s.titulo}>{titulos[paso-1]}</Text>
+ <Text style={s.texto}>{['Ingresa tu correo registrado para recibir un código de verificación.',`Ingresa los seis dígitos enviados a ${correo.trim()}.`,'Tu código fue verificado. Elige una contraseña segura.','Ya puedes iniciar sesión con tu nueva contraseña.'][paso-1]}</Text>
+ {paso===1&&<><Text style={s.label}>Correo electrónico</Text><View style={s.campo}><Ionicons name="mail-outline" size={20} color="#64748B"/><TextInput style={s.entrada} value={correo} onChangeText={setCorreo} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} editable={!ocupado} placeholder="correo@ejemplo.com" placeholderTextColor="#8290A4"/></View></>}
+ {paso===2&&<><Pressable onPress={()=>otp.current?.focus()} accessibilityLabel="Código de seis dígitos" style={s.otp}><View style={s.casillas}>{Array.from({length:6},(_,i)=><View key={i} style={[s.casilla,i===codigo.length&&s.activa,error&&{borderColor:'#C24141'}]}><Text style={s.digito}>{codigo[i]||'–'}</Text></View>)}</View><TextInput ref={otp} style={s.oculto} value={codigo} onChangeText={v=>{setCodigo(v.replace(/\D/g,'').slice(0,6));setError('');}} keyboardType="number-pad" maxLength={6} textContentType="oneTimeCode" autoComplete="sms-otp" caretHidden editable={!ocupado}/></Pressable><Text style={s.ayuda}>{aviso}</Text><TouchableOpacity disabled={ocupado||restante>0} onPress={enviar}><Text style={[s.enlace,restante>0&&{color:'#64748B'}]}>{restante>0?`Reenviar código en ${Math.floor(restante/60)}:${String(restante%60).padStart(2,'0')}`:'Reenviar código'}</Text></TouchableOpacity></>}
+ {paso===3&&<><Text style={s.label}>Nueva contraseña</Text>{campo(clave,setClave,visible,()=>setVisible(!visible),'Nueva contraseña')}<Text style={s.label}>Confirmar contraseña</Text>{campo(confirmar,setConfirmar,visible2,()=>setVisible2(!visible2),'Repite tu contraseña')}<Text style={s.ayuda}>{clave.length>=8?'✓':'○'} Mínimo 8 caracteres</Text><Text style={s.ayuda}>{clave&&clave===confirmar?'✓':'○'} Las contraseñas coinciden</Text></>}
+ {!!error&&<View style={s.error}><Ionicons name="alert-circle-outline" size={20} color="#A52C32"/><Text style={s.errorTexto}>{error}</Text></View>}
+ <TouchableOpacity disabled={ocupado} onPress={[enviar,verificar,cambiar,()=>navigation.goBack()][paso-1]} style={[s.boton,ocupado&&{opacity:.65}]}>{ocupado?<ActivityIndicator color="#fff"/>:<Text style={s.botonTexto}>{['Enviar código','Verificar código','Actualizar contraseña','Iniciar sesión'][paso-1]}</Text>}</TouchableOpacity>
+ {paso<4&&<TouchableOpacity disabled={ocupado} onPress={()=>paso===1?navigation.goBack():reiniciar()}><Text style={s.enlace}>{paso===1?'Volver al inicio de sesión':paso===2?'Cambiar correo':'Solicitar otro código'}</Text></TouchableOpacity>}
+ </View><Text style={s.pie}>SAUTEX · Acceso seguro</Text></ScrollView></KeyboardAvoidingView>;
 }
-
-const styles = StyleSheet.create({
-  fondo: {
-    flex: 1,
-    backgroundColor: '#0A1440',
-  },
-  arriba: {
-    height: 230,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingTop: 30,
-  },
-  logoPequeno: {
-    width: 60,
-    height: 60,
-    borderRadius: 15,
-    marginBottom: 8,
-  },
-  tituloSautex: {
-    color: '#fff',
-    fontSize: 22,
-    fontWeight: 'bold',
-    letterSpacing: 4,
-  },
-  subSautex: {
-    color: '#4FC3F7',
-    fontSize: 12,
-    fontWeight: 'bold',
-    marginTop: 2,
-  },
-  tarjeta: {
-    flex: 1,
-    backgroundColor: '#fff',
-    borderTopLeftRadius: 30,
-    borderTopRightRadius: 30,
-    padding: 22,
-    paddingBottom: 10,
-  },
-  titulo: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#0D1B3E',
-  },
-  subtitulo: {
-    fontSize: 12,
-    color: '#8A93A6',
-    marginTop: 3,
-  },
-  notaLocal: {
-    fontSize: 11,
-    color: '#B7791F',
-    backgroundColor: '#FFF7E6',
-    borderRadius: 8,
-    padding: 8,
-    marginTop: 10,
-    marginBottom: 15,
-    textAlign: 'center',
-  },
-  etiqueta: {
-    fontSize: 11,
-    fontWeight: 'bold',
-    color: '#8A93A6',
-    marginTop: 10,
-    marginBottom: 5,
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: '#E8ECF4',
-    backgroundColor: '#F8FAFD',
-    borderRadius: 12,
-    padding: 12,
-    fontSize: 14,
-  },
-  cajaClave: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#E8ECF4',
-    backgroundColor: '#F8FAFD',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-  },
-  inputClave: {
-    flex: 1,
-    paddingVertical: 12,
-    fontSize: 14,
-  },
-  codigo: {
-    textAlign: 'center',
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: '#1E65C0',
-    backgroundColor: '#E8F0FE',
-    borderRadius: 12,
-    padding: 14,
-    marginTop: 10,
-  },
-  boton: {
-    backgroundColor: '#1E65C0',
-    borderRadius: 12,
-    padding: 14,
-    alignItems: 'center',
-    marginTop: 20,
-  },
-  textoBoton: {
-    color: '#fff',
-    fontWeight: 'bold',
-    fontSize: 15,
-  },
-  enlace: {
-    textAlign: 'center',
-    fontSize: 12,
-    color: '#8A93A6',
-    marginTop: 15,
-    marginBottom: 20,
-  },
-  enlaceAzul: {
-    color: '#1E65C0',
-    fontWeight: 'bold',
-  },
-  mensaje: {
-    textAlign: 'center',
-    color: '#1E65C0',
-    fontSize: 13,
-    marginTop: 10,
-    fontWeight: 'bold',
-  },
-});
+const s=StyleSheet.create({fondo:{flexGrow:1,paddingBottom:24},cabecera:{backgroundColor:'#07183D',paddingTop:50,paddingBottom:46,alignItems:'center'},atras:{position:'absolute',left:20,top:43,padding:8},marca:{fontSize:23,fontWeight:'800',color:'#fff'},submarca:{fontSize:12,color:'#73BFE5',marginTop:5,fontWeight:'700'},tarjeta:{marginHorizontal:18,marginTop:-22,padding:22,borderRadius:24,backgroundColor:'#fff',elevation:3},pasos:{flexDirection:'row',gap:8,marginBottom:24},paso:{flex:1},barra:{height:4,borderRadius:4,backgroundColor:'#E3E9F2'},pasoTexto:{fontSize:11,color:'#64748B',marginTop:7,textAlign:'center'},etapa:{fontSize:11,color:AZUL,fontWeight:'700',letterSpacing:1,marginBottom:12},icono:{width:65,height:65,borderRadius:20,backgroundColor:'#EAF2FD',alignItems:'center',justifyContent:'center',marginBottom:15},titulo:{fontSize:25,fontWeight:'800',color:OSCURO,marginBottom:10},texto:{fontSize:14,lineHeight:21,color:'#64748B',marginBottom:22},label:{fontSize:13,fontWeight:'600',color:OSCURO,marginBottom:7},campo:{flexDirection:'row',alignItems:'center',gap:10,backgroundColor:'#F5F7FB',borderWidth:1,borderColor:'#E1E7F0',borderRadius:12,paddingHorizontal:13,marginBottom:16,minHeight:53},entrada:{flex:1,color:OSCURO,fontSize:15,paddingVertical:13},otp:{position:'relative',marginBottom:16},casillas:{flexDirection:'row',gap:5},casilla:{flex:1,minWidth:0,height:55,borderWidth:1,borderColor:'#D8E0EC',borderRadius:10,backgroundColor:'#F5F7FB',alignItems:'center',justifyContent:'center'},activa:{borderColor:AZUL,borderWidth:2,backgroundColor:'#EEF5FF'},digito:{fontSize:24,fontWeight:'700',color:OSCURO},oculto:{position:'absolute',left:0,right:0,top:0,bottom:0,opacity:0.01,color:'transparent'},ayuda:{fontSize:12,lineHeight:19,color:'#64748B',marginBottom:6},enlace:{textAlign:'center',fontSize:13,fontWeight:'600',color:AZUL,marginTop:18},boton:{backgroundColor:AZUL,borderRadius:13,minHeight:54,alignItems:'center',justifyContent:'center',marginTop:20},botonTexto:{color:'#fff',fontSize:15,fontWeight:'700'},error:{flexDirection:'row',gap:8,backgroundColor:'#FFF0F0',borderRadius:10,padding:12,marginTop:12},errorTexto:{flex:1,color:'#A52C32',fontSize:13},pie:{textAlign:'center',marginTop:24,color:'#64748B',fontSize:12}});

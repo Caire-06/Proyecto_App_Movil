@@ -1,3 +1,4 @@
+import { usePaginacion, Paginacion } from '../../utilidades/Paginacion';
 import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useState } from 'react';
 import {
@@ -20,6 +21,7 @@ const filtros = [
 export default function MovimientosAlmacen() {
   const [movimientos, setMovimientos] = useState([]);
   const [filtro, setFiltro] = useState('TODOS');
+  const paginacion = usePaginacion(movimientos, filtro);
   const [cargando, setCargando] = useState(true);
   const [refrescando, setRefrescando] = useState(false);
   const [mensaje, setMensaje] = useState('');
@@ -84,7 +86,7 @@ export default function MovimientosAlmacen() {
 
   return (
     <View style={styles.fondo}>
-      <Text style={styles.titulo}>Kardex de movimientos</Text>
+      <Text style={styles.titulo}>Registro de movimientos</Text>
       <Text style={styles.subtitulo}>Entradas y salidas registradas en el almacén.</Text>
 
       <View style={styles.filtros}>
@@ -128,7 +130,8 @@ export default function MovimientosAlmacen() {
         </View>
       ) : (
         <FlatList
-          data={movimientos}
+          data={paginacion.datos}
+          ListFooterComponent={<Paginacion {...paginacion} />} 
           keyExtractor={(item) => String(item.id)}
           renderItem={renderMovimiento}
           showsVerticalScrollIndicator={false}

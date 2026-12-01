@@ -90,10 +90,10 @@ export default function InicioSesion({ navigation }) {
           <View style={styles.cajaClave}>
             <TextInput
               style={styles.inputClave}
-              placeholder="Mínimo 6 caracteres"
+              placeholder="Ingresa tu contraseña"
               value={clave}
               onChangeText={setClave}
-              secureTextEntry={!verClave}
+              placeholderTextColor="#8290A4" secureTextEntry={!verClave}
             />
             <TouchableOpacity onPress={() => setVerClave(!verClave)}>
               <Ionicons name={verClave ? 'eye-off' : 'eye'} size={20} color="#8A93A6" />
@@ -186,6 +186,7 @@ const styles = StyleSheet.create({
     marginBottom: 5,
   },
   input: {
+    color: '#0D1B3E',
     borderWidth: 1,
     borderColor: '#E8ECF4',
     backgroundColor: '#F8FAFD',
@@ -203,6 +204,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   inputClave: {
+    color: '#0D1B3E',
     flex: 1,
     paddingVertical: 12,
     fontSize: 14,

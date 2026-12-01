@@ -1,7 +1,9 @@
+import { usePaginacion, Paginacion } from '../../utilidades/Paginacion';
+import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { StyleSheet, Text, View, TextInput, TouchableOpacity, FlatList, Modal } from 'react-native';
-import { listarUsuarios, crearUsuario, actualizarUsuario, eliminarUsuario } from '../../servicios/api';
+import { listarUsuarios, crearUsuario, actualizarUsuario, eliminarUsuario, restaurarUsuario } from '../../servicios/api';
 
 const roles = [
   { valor: 'cliente', texto: 'Cliente' },
@@ -44,18 +46,16 @@ export default function Usuarios() {
   const [editClave, setEditClave] = useState('');
   const [editRol, setEditRol] = useState('cliente');
 
-  const cargar = async () => {
+  const cargar = useCallback(async () => {
     try {
       const lista = await listarUsuarios();
       setUsuarios(lista);
     } catch (error) {
       setMensaje(error.message || 'No se pudieron cargar los usuarios');
     }
-  };
-
-  useEffect(() => {
-    cargar();
   }, []);
+
+  useFocusEffect(useCallback(() => { cargar(); }, [cargar]));
 
   const agregar = async () => {
     setMensaje('');
@@ -67,8 +67,8 @@ export default function Usuarios() {
       setMensaje('Correo inválido');
       return;
     }
-    if (clave.length < 6) {
-      setMensaje('La clave debe tener 6 caracteres');
+    if (clave.length < 8) {
+      setMensaje('La clave debe tener al menos 8 caracteres');
       return;
     }
     if (direccion.trim().length < 5) {
@@ -121,8 +121,8 @@ export default function Usuarios() {
       setMensaje('Ingrese nombre y apellido');
       return;
     }
-    if (editClave !== '' && editClave.length < 6) {
-      setMensaje('La clave debe tener 6 caracteres');
+    if (editClave !== '' && editClave.length < 8) {
+      setMensaje('La clave debe tener al menos 8 caracteres');
       return;
     }
 
@@ -156,7 +156,8 @@ export default function Usuarios() {
     }
     setMensaje('');
     try {
-      await eliminarUsuario(usuario.id);
+      if (usuario.estado === 'Inactivo') await restaurarUsuario(usuario.id);
+      else await eliminarUsuario(usuario.id);
       await cargar();
     } catch (error) {
       setMensaje(error.message || 'No se pudo eliminar el usuario');
@@ -166,6 +167,7 @@ export default function Usuarios() {
   const personal = usuarios.filter((u) => u.rol === 'admin' || u.rol === 'almacen');
   const clientes = usuarios.filter((u) => u.rol === 'cliente');
   const visibles = grupo === 'personal' ? personal : clientes;
+  const paginacion = usePaginacion(visibles, grupo);
   const rolesDisponibles = grupo === 'personal' ? rolesPersonal : rolesClientes;
 
   return (
@@ -215,7 +217,8 @@ export default function Usuarios() {
       {mensaje !== '' && <Text style={styles.mensaje}>{mensaje}</Text>}
 
       <FlatList
-        data={visibles}
+        data={paginacion.datos}
+          ListFooterComponent={<Paginacion {...paginacion} />} 
         keyExtractor={(item) => String(item.id)}
         ListEmptyComponent={
           <Text style={styles.vacio}>
@@ -228,13 +231,13 @@ export default function Usuarios() {
           <View style={styles.tarjeta}>
             <View style={styles.info}>
               <Text style={styles.nombre}>{item.nombre} {item.apellido}</Text>
-              <Text style={styles.dato}>{item.correo} - {nombreRol(item.rol)}</Text>
+              <Text style={styles.dato}>{item.correo} - {nombreRol(item.rol)} · {item.estado}</Text>
             </View>
             <TouchableOpacity style={styles.botonIconoAzul} onPress={() => abrirEditar(item)}>
               <Ionicons name="pencil" size={18} color="#fff" />
             </TouchableOpacity>
             <TouchableOpacity style={styles.botonIconoRojo} onPress={() => eliminar(item)}>
-              <Ionicons name="trash" size={18} color="#fff" />
+              <Ionicons name={item.estado === "Inactivo" ? "refresh" : "trash"} size={18} color="#fff" />
             </TouchableOpacity>
           </View>
         )}
@@ -249,7 +252,7 @@ export default function Usuarios() {
             <TextInput style={styles.input} placeholder="Correo" value={correo} onChangeText={setCorreo} keyboardType="email-address" />
             <TextInput style={styles.input} placeholder="Teléfono" value={telefono} onChangeText={setTelefono} keyboardType="numeric" maxLength={9} />
             <TextInput style={styles.input} placeholder="Dirección" value={direccion} onChangeText={setDireccion} />
-            <TextInput style={styles.input} placeholder="Clave" value={clave} onChangeText={setClave} secureTextEntry={true} />
+            <TextInput style={styles.input} placeholder="Clave" value={clave} onChangeText={setClave} placeholderTextColor="#8290A4" secureTextEntry={true} />
             <View style={styles.fila}>
               {rolesDisponibles.map((r) => (
                 <TouchableOpacity
@@ -283,7 +286,7 @@ export default function Usuarios() {
             <TextInput style={styles.input} placeholder="Apellidos" value={editApellido} onChangeText={setEditApellido} />
             <TextInput style={styles.input} placeholder="Teléfono" value={editTelefono} onChangeText={setEditTelefono} keyboardType="numeric" maxLength={9} />
             <TextInput style={styles.input} placeholder="Dirección" value={editDireccion} onChangeText={setEditDireccion} />
-            <TextInput style={styles.input} placeholder="Nueva contraseña" value={editClave} onChangeText={setEditClave} secureTextEntry={true} />
+            <TextInput style={styles.input} placeholder="Nueva contraseña" value={editClave} onChangeText={setEditClave} placeholderTextColor="#8290A4" secureTextEntry={true} />
             <View style={styles.fila}>
               {rolesDisponibles.map((r) => (
                 <TouchableOpacity
@@ -409,6 +412,7 @@ const styles = StyleSheet.create({
     marginLeft: 8,
   },
   input: {
+    color: '#0D1B3E',
     borderWidth: 1,
     borderColor: '#E8ECF4',
     backgroundColor: '#F8FAFD',

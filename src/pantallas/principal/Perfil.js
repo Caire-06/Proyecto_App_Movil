@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import * as ImagePicker from 'expo-image-picker';
+import { elegirImagen } from '../../utilidades/imagenesProducto';
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View, TextInput, TouchableOpacity, ScrollView, Image } from 'react-native';
 import { obtenerSesion, guardarSesion, cerrarSesion } from '../../guardado/guardadoAcceso';
@@ -46,8 +46,6 @@ export default function Perfil({ navigation }) {
       });
     } catch (error) {
       if (error.estado === 401) {
-        await cerrarSesion();
-        navigation.getParent()?.replace('InicioSesion');
         return;
       }
       setMensaje(error.message || 'No se pudieron cargar sus datos');
@@ -60,12 +58,10 @@ export default function Perfil({ navigation }) {
 
   // Abre la galería y guarda la foto elegida
   const elegirFoto = async () => {
-    const resultado = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-    });
-    if (!resultado.canceled) {
-      const uri = resultado.assets[0].uri;
-      setFoto(uri);
+    const resultado = await elegirImagen();
+    if (resultado.error) { setMensaje(resultado.error); return; }
+    if (!resultado.cancelado) {
+      const uri = resultado.imagen;
       try {
         const perfil = await actualizarPerfil({ foto: uri });
         const sesion = await obtenerSesion();
@@ -75,6 +71,7 @@ export default function Perfil({ navigation }) {
           token: sesion?.token,
           rol: perfil.rol || sesion?.rol,
         });
+        setFoto(perfil.foto || uri);
         setMensaje('Foto actualizada');
       } catch (error) {
         setMensaje(error.message || 'No se pudo guardar la foto');
@@ -113,8 +110,8 @@ export default function Perfil({ navigation }) {
   // Cambia la contraseña en el backend
   const cambiarClave = async () => {
     setMensaje('');
-    if (claveNueva.length < 6) {
-      setMensaje('La nueva debe tener 6 caracteres');
+    if (claveNueva.length < 8) {
+      setMensaje('La nueva contraseña debe tener al menos 8 caracteres');
       return;
     }
 
@@ -162,14 +159,14 @@ export default function Perfil({ navigation }) {
         <Text style={styles.seccion}>Cambiar contraseña</Text>
         <Text style={styles.etiqueta}>Contraseña actual</Text>
         <View style={styles.cajaClave}>
-          <TextInput style={styles.inputClave} value={claveActual} onChangeText={setClaveActual} secureTextEntry={!verActual} />
+          <TextInput style={styles.inputClave} value={claveActual} onChangeText={setClaveActual} placeholderTextColor="#8290A4" secureTextEntry={!verActual} />
           <TouchableOpacity onPress={() => setVerActual(!verActual)}>
             <Ionicons name={verActual ? 'eye-off' : 'eye'} size={20} color="#8A93A6" />
           </TouchableOpacity>
         </View>
         <Text style={styles.etiqueta}>Nueva contraseña</Text>
         <View style={styles.cajaClave}>
-          <TextInput style={styles.inputClave} value={claveNueva} onChangeText={setClaveNueva} secureTextEntry={!verNueva} />
+          <TextInput style={styles.inputClave} value={claveNueva} onChangeText={setClaveNueva} placeholderTextColor="#8290A4" secureTextEntry={!verNueva} />
           <TouchableOpacity onPress={() => setVerNueva(!verNueva)}>
             <Ionicons name={verNueva ? 'eye-off' : 'eye'} size={20} color="#8A93A6" />
           </TouchableOpacity>
@@ -236,6 +233,7 @@ const styles = StyleSheet.create({
     marginBottom: 5,
   },
   input: {
+    color: '#0D1B3E',
     borderWidth: 1,
     borderColor: '#E8ECF4',
     backgroundColor: '#fff',
@@ -253,6 +251,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   inputClave: {
+    color: '#0D1B3E',
     flex: 1,
     paddingVertical: 12,
     fontSize: 14,

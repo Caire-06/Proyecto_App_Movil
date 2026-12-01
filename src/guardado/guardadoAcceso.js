@@ -1,25 +1,42 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
 
 const CLAVE_SESION = 'sautex_sesion';
-const CLAVE_USUARIOS_ANTIGUA = 'sautex_usuarios';
-
-// Guarda quién inició sesión, junto con su token y rol.
+const CLAVE_TOKEN = 'sautex_token';
+let tokenWeb = null;
+async function leerToken() { return Platform.OS === 'web' ? tokenWeb : SecureStore.getItemAsync(CLAVE_TOKEN); }
+async function guardarToken(token) { if (Platform.OS === 'web') tokenWeb = token; else await SecureStore.setItemAsync(CLAVE_TOKEN, token); }
+async function borrarToken() { if (Platform.OS === 'web') tokenWeb = null; else await SecureStore.deleteItemAsync(CLAVE_TOKEN); }
 export async function guardarSesion(usuario) {
-  await AsyncStorage.setItem(CLAVE_SESION, JSON.stringify(usuario));
+  const { token, ...datos } = usuario;
+  if (!token) throw new Error('Sesión inválida. Inicia sesión nuevamente.');
+  await guardarToken(token);
+  await AsyncStorage.setItem(CLAVE_SESION, JSON.stringify(datos));
 }
-
-// Lee quién inició sesión.
 export async function obtenerSesion() {
   const texto = await AsyncStorage.getItem(CLAVE_SESION);
-  return texto ? JSON.parse(texto) : null;
+  if (!texto) return null;
+  const datos = JSON.parse(texto);
+  // Migra el token antiguo una sola vez al almacenamiento seguro.
+  if (datos.token) { await guardarSesion(datos); }
+  const token = await leerToken();
+  return token ? {...datos, token} : null;
 }
-
-// Borra la sesión al salir.
-export async function cerrarSesion() {
+export async function borrarSesionLocal() {
   await AsyncStorage.removeItem(CLAVE_SESION);
+  await borrarToken();
 }
-
-// Borra la lista de usuarios que antes se guardaba en el teléfono.
+export async function cerrarSesion() {
+  const sesion = await obtenerSesion();
+  await borrarSesionLocal();
+  if (sesion?.token) {
+    const { URL_BASE } = await import('../servicios/api');
+    const c = new AbortController();
+    const t = setTimeout(() => c.abort(), 3000);
+    try { await fetch(`${URL_BASE}/api/auth/logout`, {method:'POST', headers:{Authorization:`Bearer ${sesion.token}`}, signal:c.signal}); } catch (_) {} finally { clearTimeout(t); }
+  }
+}
 export async function limpiarUsuariosLocales() {
-  await AsyncStorage.removeItem(CLAVE_USUARIOS_ANTIGUA);
+  await AsyncStorage.multiRemove(['sautex_usuarios', 'sautex_recuperacion_local', '@productos_carrito']);
 }

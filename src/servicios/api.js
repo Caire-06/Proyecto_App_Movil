@@ -1,7 +1,8 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NativeModules, Platform } from 'react-native';
+import { obtenerSesion, borrarSesionLocal } from '../guardado/guardadoAcceso';
 
-const CLAVE_SESION = 'sautex_sesion';
+let alExpirar = null;
+export function configurarSesionExpirada(fn) { alExpirar = fn; }
 const PUERTO = 8080;
 
 // Si la detección automática no funciona (por ejemplo, con Expo en modo túnel),
@@ -30,50 +31,57 @@ function obtenerHost() {
   return Platform.OS === 'android' ? '10.0.2.2' : 'localhost';
 }
 
-export const URL_BASE = `http://${obtenerHost()}:${PUERTO}`;
+export const URL_BASE =
+  'https://proyecto-app-movil-backend.onrender.com';
 
 // Lee el token guardado dentro de la sesión.
 export async function obtenerToken() {
   try {
-    const texto = await AsyncStorage.getItem(CLAVE_SESION);
-    if (!texto) {
-      return null;
-    }
-    const sesion = JSON.parse(texto);
+    const sesion = await obtenerSesion();
     return sesion?.token || null;
   } catch (error) {
     return null;
   }
 }
 
+// Solo se admiten respuestas JSON; nunca mostramos HTML ni texto de un proxy.
 async function leerRespuesta(respuesta) {
   const texto = await respuesta.text();
-  if (!texto) {
-    return null;
-  }
+  if (!texto.trim()) return { datos: null, valido: respuesta.status === 204 || respuesta.status === 205 };
   try {
-    return JSON.parse(texto);
-  } catch (error) {
-    return { mensaje: texto };
+    return { datos: JSON.parse(texto), valido: true };
+  } catch {
+    return { datos: null, valido: false };
   }
+}
+
+function mensajeSeguro(datos, estado) {
+  if (estado >= 500) return 'El servidor no está disponible temporalmente. Inténtalo nuevamente más tarde.';
+  if (estado === 429) return 'Demasiadas solicitudes. Inténtalo nuevamente más tarde.';
+  const mensaje = datos?.mensaje || datos?.message || datos?.error;
+  if (typeof mensaje === 'string' && mensaje.trim() && mensaje.length <= 300 && !/[<>]/.test(mensaje) && !/stack trace|exception|java\.|org\.springframework|jdbc:|SQLSTATE/i.test(mensaje)) {
+    return mensaje.trim();
+  }
+  if (estado === 401) return 'No se pudo autenticar. Verifica tus credenciales o inicia sesión nuevamente.';
+  if (estado === 403) return 'No tienes permiso para realizar esta operación.';
+  if (estado === 404) return 'No se encontró el recurso solicitado.';
+  return 'No se pudo completar la operación. Inténtalo nuevamente.';
 }
 
 // Función general para llamar al backend.
 export async function solicitar(ruta, opciones = {}) {
   const { metodo = 'GET', cuerpo = null, conToken = true } = opciones;
-  const cabeceras = { 'Content-Type': 'application/json' };
+  const cabeceras = { 'Content-Type': 'application/json', Accept: 'application/json' };
 
+  let token = null;
   if (conToken) {
-    const token = await obtenerToken();
-    if (token) {
-      cabeceras.Authorization = `Bearer ${token}`;
-    }
+    token = await obtenerToken();
+    if (token) cabeceras.Authorization = `Bearer ${token}`;
   }
 
   const controlador = new AbortController();
-  const temporizador = setTimeout(() => controlador.abort(), 30000);
-
-  let respuesta;
+  const temporizador = setTimeout(() => controlador.abort(), 90000);
+  let respuesta, lectura;
   try {
     respuesta = await fetch(`${URL_BASE}${ruta}`, {
       method: metodo,
@@ -81,25 +89,30 @@ export async function solicitar(ruta, opciones = {}) {
       body: cuerpo === null ? undefined : JSON.stringify(cuerpo),
       signal: controlador.signal,
     });
+    lectura = await leerRespuesta(respuesta);
   } catch (error) {
     if (error.name === 'AbortError') {
       throw new Error('El servidor tardó demasiado en responder. Inténtalo nuevamente.');
     }
-    throw new Error('No se pudo conectar con el servidor. Verifica que el backend esté encendido.');
+    throw new Error('No se pudo conectar con SAUTEX. Verifica tu conexión a internet e inténtalo nuevamente.');
   } finally {
     clearTimeout(temporizador);
   }
 
-  const datos = await leerRespuesta(respuesta);
-
-  if (!respuesta.ok) {
-    const mensaje = datos?.mensaje || datos?.message || datos?.error || 'Ocurrió un error en el servidor.';
+  const { datos, valido } = lectura;
+  if (!respuesta.ok || !valido) {
+    if (respuesta.status === 401 && valido && conToken && token && token === await obtenerToken()) {
+      await borrarSesionLocal();
+      alExpirar?.();
+    }
+    const mensaje = !valido
+      ? 'El servidor de SAUTEX no está disponible o devolvió una respuesta inesperada. Inténtalo nuevamente más tarde.'
+      : mensajeSeguro(datos, respuesta.status);
     const error = new Error(mensaje);
     error.estado = respuesta.status;
-    error.datos = datos;
+    error.datos = valido && respuesta.status < 500 ? datos : null;
     throw error;
   }
-
   return datos;
 }
 
@@ -290,3 +303,5 @@ export function obtenerReporte(periodo) {
     `/api/reportes/resumen?periodo=${encodeURIComponent(periodo.toLowerCase())}`
   );
 }
+
+export function restaurarUsuario(id) { return solicitar(`/api/usuarios/${id}/restaurar`, {metodo:'PATCH'}); }

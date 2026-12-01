@@ -1,3 +1,4 @@
+import { usePaginacion, Paginacion } from '../../utilidades/Paginacion';
 import React, { useState, useCallback } from 'react';
 import {
   StyleSheet,
@@ -11,6 +12,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { useFocusEffect } from '@react-navigation/native';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Sharing from 'expo-sharing';
 import { solicitar } from '../../servicios/api';
 
 // Presentación de cada estado del pedido.
@@ -25,6 +28,7 @@ const adaptarPedido = (p) => {
   const info = ESTADOS[p.estado] || { texto: p.estado, color: '#8A93A6' };
   return {
     id: p.idPedido,
+    comprobante: p.comprobante,
     idUsuario: p.idUsuario,
     cliente: p.cliente,
     fecha: p.fechaGeneracion,
@@ -35,8 +39,8 @@ const adaptarPedido = (p) => {
       productoId: art.productoId,
       nombre: art.nombre,
       cantidad: Number(art.cantidad) || 0,
-      precioUnit: Number(art.precioUnitario) || 0,
-      subtotal: Number(art.importe) || 0,
+      precioUnit: art.precioUnitario == null ? null : Number(art.precioUnitario),
+      subtotal: art.importe == null ? null : Number(art.importe),
     })),
     subtotal: Number(p.subtotal) || 0,
     igv: Number(p.igv) || 0,
@@ -46,6 +50,14 @@ const adaptarPedido = (p) => {
 
 export default function Compras({ navigation }) {
   const [pedidos, setPedidos] = useState([]);
+  const [procesandoPDF,setProcesandoPDF]=useState(false);
+  const comprobanteAccion=async (id, correo=false)=>{
+    if(procesandoPDF)return;setProcesandoPDF(true);
+    try{
+      if(correo){await solicitar(`/api/comprobantes/${id}/correo`,{metodo:'POST'});Alert.alert('Comprobante','Aceptado para envío al correo del pedido.');}
+      else {const d=await solicitar(`/api/comprobantes/${id}`);const uri=FileSystem.cacheDirectory+d.nombre;await FileSystem.writeAsStringAsync(uri,d.base64,{encoding:FileSystem.EncodingType.Base64});if(!await Sharing.isAvailableAsync())throw new Error();await Sharing.shareAsync(uri,{mimeType:'application/pdf',UTI:'com.adobe.pdf'});}
+    }catch(e){Alert.alert('Comprobante',correo?'No se pudo enviar el correo. Inténtalo más tarde.':'No se pudo abrir el PDF. Inténtalo nuevamente.');}finally{setProcesandoPDF(false);}
+  };
   const [filtro, setFiltro] = useState('Todos');
   const [pedidoSeleccionado, setPedidoSeleccionado] = useState(null);
   const [modalVisible, setModalVisible] = useState(false);
@@ -110,6 +122,8 @@ export default function Compras({ navigation }) {
     return p.estado === filtro;
   });
 
+  const paginacion = usePaginacion(pedidosFiltrados, filtro);
+
   return (
     <View style={styles.fondo}>
       {/* Cabecera limpia */}
@@ -146,7 +160,7 @@ export default function Compras({ navigation }) {
             <Text style={styles.textoVacio}>No tienes pedidos en esta categoría</Text>
           </View>
         ) : (
-          pedidosFiltrados.map((pedido) => (
+          paginacion.datos.map((pedido) => (
             <View key={pedido.id} style={styles.tarjetaPedido}>
               <View style={styles.filaEncabezado}>
                 <View>
@@ -169,7 +183,7 @@ export default function Compras({ navigation }) {
                       <Text style={styles.cantidadItem}>{item.cantidad}x </Text>
                       {item.nombre}
                     </Text>
-                    <Text style={styles.precioItem}>S/ {item.subtotal.toFixed(2)}</Text>
+                    <Text style={styles.precioItem}>{item.subtotal == null ? "No registrado" : `S/ ${item.subtotal.toFixed(2)}`}</Text>
                   </View>
                 ))}
               </View>
@@ -203,6 +217,7 @@ export default function Compras({ navigation }) {
             </View>
           ))
         )}
+        <Paginacion {...paginacion} />
       </ScrollView>
 
       {/* Modal de Boleta de Venta */}
@@ -211,8 +226,7 @@ export default function Compras({ navigation }) {
           <View style={styles.cajaModal}>
             <View style={styles.cabeceraModal}>
               <Text style={styles.empresaModal}>SAUTEX E.I.R.L.</Text>
-              <Text style={styles.rucModal}>RUC: 20601234567</Text>
-              <Text style={styles.boletaModal}>BOLETA DE VENTA ELECTRÓNICA</Text>
+              <Text style={styles.boletaModal}>{pedidoSeleccionado?.comprobante === 'factura' ? 'FACTURA DE DEMOSTRACIÓN' : 'BOLETA DE DEMOSTRACIÓN'}</Text>
             </View>
 
             {pedidoSeleccionado && (
@@ -233,7 +247,7 @@ export default function Compras({ navigation }) {
                   {pedidoSeleccionado.articulos.map((art, i) => (
                     <View key={i} style={styles.filaBoletaItem}>
                       <Text style={styles.nombreBoleta}>{art.cantidad}x {art.nombre}</Text>
-                      <Text style={styles.subtotalBoleta}>S/ {art.subtotal.toFixed(2)}</Text>
+                      <Text style={styles.subtotalBoleta}>{art.subtotal == null ? "No registrado" : `S/ ${art.subtotal.toFixed(2)}`}</Text>
                     </View>
                   ))}
                 </ScrollView>
@@ -255,6 +269,10 @@ export default function Compras({ navigation }) {
               </>
             )}
 
+            {pedidoSeleccionado && <>
+              <TouchableOpacity disabled={procesandoPDF} style={styles.botonCerrarModal} onPress={()=>comprobanteAccion(pedidoSeleccionado.id)}><Text style={styles.textoBotonCerrar}>Compartir / guardar PDF</Text></TouchableOpacity>
+              <TouchableOpacity disabled={procesandoPDF} style={styles.botonCerrarModal} onPress={()=>comprobanteAccion(pedidoSeleccionado.id,true)}><Text style={styles.textoBotonCerrar}>Reenviar por correo</Text></TouchableOpacity>
+            </>}
             <TouchableOpacity style={styles.botonCerrarModal} onPress={() => setModalVisible(false)}>
               <Text style={styles.textoBotonCerrar}>Cerrar comprobante</Text>
             </TouchableOpacity>
